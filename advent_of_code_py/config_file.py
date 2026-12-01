@@ -6,9 +6,18 @@ from pathlib import Path
 
 from platformdirs import user_config_dir
 
+# session names starting with this prefix are reserved for internal use
+RESERVED_SESSION_PREFIX = "_"
+# label used when puzzle is solved with custom input instead of a session
+CUSTOM_INPUT_SESSION = f"{RESERVED_SESSION_PREFIX}input"
+
 
 class SessionNotFoundError(Exception):
     """Raised when a session is not present in the config file"""
+
+
+class ReservedSessionNameError(ValueError):
+    """Raised when trying to add a session with a reserved name"""
 
 
 class Data:
@@ -32,6 +41,12 @@ class Data:
 
     def add_session(self, **kwargs: str):
         """Add new session or update session in a config file Data type."""
+        for name in kwargs:
+            if name.startswith(RESERVED_SESSION_PREFIX):
+                raise ReservedSessionNameError(
+                    f"Session name {name!r} is reserved. Names starting with "
+                    f"{RESERVED_SESSION_PREFIX!r} are reserved"
+                )
         self.session_list.update(kwargs)
 
     def delete_session(self, session: str):

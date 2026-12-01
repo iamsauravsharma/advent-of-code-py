@@ -154,3 +154,30 @@ def test_puzzle_sessions_resolved_lazily():
     config_file.add_to_json(late="value")
     assert isinstance(part_1, puzzle._Puzzle)
     assert part_1.sessions == ["late"]
+
+
+def test_solve_custom_input_without_session():
+    @solve(2020, 1, 1)
+    def part_1(data):
+        return len(data)
+
+    assert part_1("abc") == {"_input": "3"}
+    with pytest.raises(config_file.SessionNotFoundError):
+        part_1()
+
+    @submit(2020, 1, 1)
+    def part_2(data):
+        return 1
+
+    with pytest.raises(config_file.SessionNotFoundError):
+        part_2("abc")
+
+
+def test_reserved_session_name():
+    result = CliRunner().invoke(cli.main, ["config", "add", "_input", "secret"])
+    assert result.exit_code == 2
+    assert "reserved" in result.output
+    with pytest.raises(config_file.ReservedSessionNameError):
+        config_file.add_to_json(_other="secret")
+    config_file.add_to_json(input="secret")
+    assert config_file.get_all_session() == ["input"]

@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Any
 
 from .cache_file import get_cache_file_data
-from .config_file import get_all_session
+from .config_file import CUSTOM_INPUT_SESSION, SessionNotFoundError, get_all_session
 from .server_action import CORRECT_ANSWER_MESSAGE, submit_output
 
 
@@ -58,7 +58,16 @@ class _Puzzle:
         """
         answers = {}
         prefix_format = "{}:{}-{}-{}: {}"
-        for session in self.sessions:
+        sessions = self.sessions
+        if not sessions:
+            if input is None or self.operation_type == OperationType.SUBMIT:
+                raise SessionNotFoundError(
+                    "No session configured. Add one with "
+                    "`advent-of-code-py config add <name> <value>`"
+                )
+            # custom input can be solved without any session
+            sessions = [CUSTOM_INPUT_SESSION]
+        for session in sessions:
             puzzle_input = input
             if puzzle_input is None:
                 puzzle_input = get_cache_file_data(self.year, self.day, session)

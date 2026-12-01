@@ -4,6 +4,7 @@ import click
 
 from .cache_file import delete_input
 from .config_file import (
+    ReservedSessionNameError,
     add_to_json,
     delete_from_json,
     get_all_session,
@@ -27,8 +28,10 @@ def config():
 @click.argument("name")
 @click.argument("session_value")
 def add(name: str, session_value: str):
-    data_list = {name: session_value}
-    add_to_json(**data_list)
+    try:
+        add_to_json(**{name: session_value})
+    except ReservedSessionNameError as err:
+        raise click.BadParameter(str(err), param_hint="NAME") from err
 
 
 @config.command("list", help="list all session present in config")

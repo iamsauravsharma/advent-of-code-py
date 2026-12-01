@@ -5,12 +5,12 @@ description = "Advent of Code helper CLI and library"
 authors = [{ name = "Saurav Sharma", email = "appdroiddeveloper@gmail.com" }]
 readme = "README.md"
 requires-python = ">=3.11"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["advent-of-code", "aoc", "aocpy", "advent of code"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
