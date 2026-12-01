@@ -2,6 +2,11 @@
 
 import datetime
 
+FIRST_YEAR = 2015
+DAYS_PER_EVENT = 25
+# number of puzzle days was reduced to 12 starting from 2025
+SHORT_EVENT_START_YEAR = 2025
+DAYS_PER_SHORT_EVENT = 12
 # advent of code puzzles unlock at midnight EST (UTC-5) irrespective of DST
 AOC_TIMEZONE = datetime.timezone(datetime.timedelta(hours=-5), "EST")
 
@@ -11,8 +16,10 @@ def _now() -> datetime.datetime:
 
 
 def days_in_year(year: int) -> int:
-    """Return number of puzzle days for a year. From 2025 there are only 12 days"""
-    return 12 if year >= 2025 else 25
+    """Return number of puzzle days for a year"""
+    if year >= SHORT_EVENT_START_YEAR:
+        return DAYS_PER_SHORT_EVENT
+    return DAYS_PER_EVENT
 
 
 def get_current_year() -> int:

@@ -6,6 +6,9 @@ from pathlib import Path
 
 from platformdirs import user_config_dir
 
+CONFIG_FILE_NAME = "aoc-config.json"
+# config file contains secrets so it is only readable and writable by user
+CONFIG_FILE_MODE = 0o600
 # session names starting with this prefix are reserved for internal use
 RESERVED_SESSION_PREFIX = "_"
 # label used when puzzle is solved with custom input instead of a session
@@ -69,15 +72,15 @@ def read_json_file(config_file: Path) -> Data:
 def write_json_file(config_file: Path, data: Data):
     """Write Data to JSON file. File is only readable by the user as it has secrets"""
     config_file.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(config_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(config_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, CONFIG_FILE_MODE)
     with os.fdopen(fd, "w") as opened_file:
         opened_file.write(data.to_json())
-    os.chmod(config_file, 0o600)
+    os.chmod(config_file, CONFIG_FILE_MODE)
 
 
 def config_file_path() -> Path:
     """Get Config file location"""
-    return Path(user_config_dir()) / "aoc-config.json"
+    return Path(user_config_dir()) / CONFIG_FILE_NAME
 
 
 def add_to_json(**kwargs: str):

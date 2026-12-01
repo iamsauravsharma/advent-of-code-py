@@ -94,6 +94,10 @@ def test_submit_skips_none_and_reports_result(monkeypatch, capsys):
         return FakeResponse(200, "That's the right answer!")
 
     monkeypatch.setattr(server_action.requests, "post", fake_post)
+    # puzzle page of unsolved puzzle
+    monkeypatch.setattr(
+        server_action.requests, "get", lambda *a, **k: FakeResponse(200, "<p></p>")
+    )
 
     @submit(2020, 1, 1)
     def nothing(data):
@@ -181,3 +185,58 @@ def test_reserved_session_name():
         config_file.add_to_json(_other="secret")
     config_file.add_to_json(input="secret")
     assert config_file.get_all_session() == ["input"]
+
+
+SOLVED_PAGE = (
+    "<p>Your puzzle answer was <code>11</code>.</p>"
+    "<p>Your puzzle answer was <code>22</code>.</p>"
+)
+
+
+@pytest.mark.parametrize(
+    ("part", "answer", "message"),
+    [
+        (1, 11, server_action.CORRECT_ANSWER_MESSAGE),
+        (2, 22, server_action.CORRECT_ANSWER_MESSAGE),
+        (1, 99, "Already solved with a different answer 11"),
+    ],
+)
+def test_submit_already_solved_part_is_not_submitted(
+    monkeypatch, part, answer, message
+):
+    config_file.add_to_json(s="secret")
+    monkeypatch.setattr(
+        server_action.requests, "get", lambda *a, **k: FakeResponse(200, SOLVED_PAGE)
+    )
+
+    @submit(2020, 1, part)
+    def solution(data):
+        return answer
+
+    solution("x")
+    # result is cached so next run does not need any request
+    assert (
+        cache_file.last_submitted_answer_message(2020, 1, part, "s", str(answer))
+        == message
+    )
+
+
+def test_submit_locked_part(monkeypatch):
+    config_file.add_to_json(s="secret")
+    page = "<p>Your puzzle answer was <code>11</code>.</p>"
+    monkeypatch.setattr(
+        server_action.requests, "get", lambda *a, **k: FakeResponse(200, page)
+    )
+    monkeypatch.setattr(
+        server_action.requests,
+        "post",
+        lambda *a, **k: FakeResponse(200, "You don't seem to be solving the right"),
+    )
+    message = server_action.submit_output(2020, 1, 2, "s", "5")
+    assert message == server_action.LOCKED_LEVEL_MESSAGE
+
+
+def test_submission_message_can_contain_any_character():
+    message = "line: one\nline: two"
+    cache_file.save_submitted_answer(2020, 1, 1, "s", "42", message)
+    assert cache_file.last_submitted_answer_message(2020, 1, 1, "s", "42") == message

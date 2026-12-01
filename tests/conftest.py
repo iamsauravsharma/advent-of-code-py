@@ -1,6 +1,6 @@
 import pytest
 
-from advent_of_code_py import cache_file, config_file
+from advent_of_code_py import cache_file, config_file, server_action
 
 
 @pytest.fixture(autouse=True)
@@ -11,3 +11,14 @@ def isolated_dirs(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(config_file, "user_config_dir", lambda: str(tmp_path / "cfg"))
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Fail on any real request. Tests which need server response patch it"""
+
+    def blocked(*args, **kwargs):
+        raise RuntimeError("network access is disabled in tests")
+
+    monkeypatch.setattr(server_action.requests, "get", blocked)
+    monkeypatch.setattr(server_action.requests, "post", blocked)

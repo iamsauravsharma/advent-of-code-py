@@ -11,7 +11,13 @@ from .config_file import (
     print_all_session,
 )
 from .server_action import download_input
-from .utils import days_in_year, get_current_year, get_day
+from .utils import (
+    DAYS_PER_EVENT,
+    FIRST_YEAR,
+    days_in_year,
+    get_current_year,
+    get_day,
+)
 
 
 @click.group(help="CLI tool to perform action related to advent-of-code")
@@ -50,7 +56,7 @@ def remove_config_data(name: str):
     "--year",
     "-y",
     "years",
-    type=click.IntRange(min=2015),
+    type=click.IntRange(min=FIRST_YEAR),
     multiple=True,
     help="Pass input download year [default: latest year of problem]",
 )
@@ -58,7 +64,7 @@ def remove_config_data(name: str):
     "--day",
     "-d",
     "days",
-    type=click.IntRange(1, 25),
+    type=click.IntRange(1, DAYS_PER_EVENT),
     multiple=True,
     help="Pass input download day [default: latest unlocked day of a year]",
 )
@@ -90,7 +96,7 @@ def download(years: tuple[int, ...], days: tuple[int, ...], sessions: tuple[str,
     "--year",
     "-y",
     "years",
-    type=click.IntRange(min=2015),
+    type=click.IntRange(min=FIRST_YEAR),
     multiple=True,
     help="Year from which input is to be delete default all",
 )
@@ -98,7 +104,7 @@ def download(years: tuple[int, ...], days: tuple[int, ...], sessions: tuple[str,
     "--day",
     "-d",
     "days",
-    type=click.IntRange(1, 25),
+    type=click.IntRange(1, DAYS_PER_EVENT),
     multiple=True,
     help="Day from which input file is to be delete default all day",
 )
@@ -113,7 +119,7 @@ def remove_cache(
     years: tuple[int, ...], days: tuple[int, ...], sessions: tuple[str, ...]
 ):
     if not years:
-        years = tuple(range(2015, get_current_year() + 1))
+        years = tuple(range(FIRST_YEAR, get_current_year() + 1))
     if not sessions:
         sessions = tuple(get_all_session())
     for year in years:

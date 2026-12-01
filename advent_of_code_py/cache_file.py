@@ -1,18 +1,25 @@
 """Module which performs cache file related operation stored over CACHE_DIR of OS"""
 
+import json
 import time
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 from platformdirs import user_cache_dir
 
+CACHE_APP_NAME = "advent-of-code"
 SUBMISSION_COOLDOWN_SECONDS = 60.0
+
+# keys of submission file
+# {"last_submission_time": <unix time>, "answers": {<part>: {<answer>: <message>}}}
+LAST_SUBMISSION_TIME_KEY = "last_submission_time"
+ANSWERS_KEY = "answers"
 
 
 class FileType(Enum):
     INPUT_FILE = "input.txt"
-    SUBMISSION_FILE = "submission.txt"
-    TIME_FILE = "time.txt"
+    SUBMISSION_FILE = "submission.json"
 
 
 def input_data_is_downloaded(year: int, day: int, session: str) -> bool:
@@ -43,11 +50,9 @@ def save_submitted_answer(
     year: int, day: int, part: int, session: str, answer: str, message: str
 ):
     """Save submitted answer and its result message to the submission file"""
-    submitted_file = cache_file_path(year, day, session, FileType.SUBMISSION_FILE)
-    submitted_file.parent.mkdir(parents=True, exist_ok=True)
-    message = message.replace("\n", " ")
-    with submitted_file.open("a") as opened_file:
-        opened_file.write(f"{part}!{answer}:{message}\n")
+    data = _read_submission_data(year, day, session)
+    data.setdefault(ANSWERS_KEY, {}).setdefault(str(part), {})[answer] = message
+    _write_submission_data(year, day, session, data)
 
 
 def last_submitted_answer_message(
@@ -57,43 +62,48 @@ def last_submitted_answer_message(
     Check if answer is already submitted by user if submitted return message of last
     submission otherwise return an empty string
     """
-    submission_file = cache_file_path(year, day, session, FileType.SUBMISSION_FILE)
-    if not submission_file.exists():
-        return ""
-    last_answer_message = ""
-    for line in submission_file.read_text().splitlines():
-        submitted_part, separator, rest = line.partition("!")
-        if not separator or submitted_part != str(part):
-            continue
-        # stored messages never contain ":" so split from the right to allow
-        # answers which contain ":"
-        answer, separator, message = rest.rpartition(":")
-        if separator and answer == output:
-            last_answer_message = message
-    return last_answer_message
+    data = _read_submission_data(year, day, session)
+    return data.get(ANSWERS_KEY, {}).get(str(part), {}).get(output, "")
 
 
 def save_last_submission_time(year: int, day: int, session: str):
     """Save a time where a request is performed for last submission"""
-    _write(cache_file_path(year, day, session, FileType.TIME_FILE), str(time.time()))
+    data = _read_submission_data(year, day, session)
+    data[LAST_SUBMISSION_TIME_KEY] = time.time()
+    _write_submission_data(year, day, session, data)
 
 
 def check_less_than_one_min_submission(year: int, day: int, session: str) -> bool:
     """
-    Check last submission time for solution return true if time is less than 60 second
+    Check last submission time for solution return true if time is less than
+    submission cooldown
     """
-    last_time_file = cache_file_path(year, day, session, FileType.TIME_FILE)
-    try:
-        last_time = float(last_time_file.read_text())
-    except (FileNotFoundError, ValueError):
+    last_time = _read_submission_data(year, day, session).get(LAST_SUBMISSION_TIME_KEY)
+    if not isinstance(last_time, int | float):
         return False
     return time.time() - last_time < SUBMISSION_COOLDOWN_SECONDS
 
 
 def cache_file_path(year: int, day: int, session: str, file_type: FileType) -> Path:
     """Return desire path for a cache folders or files"""
-    cache_location = Path(user_cache_dir(appname="advent-of-code"))
+    cache_location = Path(user_cache_dir(appname=CACHE_APP_NAME))
     return cache_location / str(session) / str(year) / str(day) / file_type.value
+
+
+def _read_submission_data(year: int, day: int, session: str) -> dict[str, Any]:
+    submission_file = cache_file_path(year, day, session, FileType.SUBMISSION_FILE)
+    if not submission_file.exists():
+        return {}
+    try:
+        data = json.loads(submission_file.read_text())
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_submission_data(year: int, day: int, session: str, data: dict[str, Any]):
+    submission_file = cache_file_path(year, day, session, FileType.SUBMISSION_FILE)
+    _write(submission_file, json.dumps(data, indent=4, sort_keys=True))
 
 
 def _write(path: Path, data: str):

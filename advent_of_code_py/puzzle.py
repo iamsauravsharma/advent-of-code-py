@@ -57,7 +57,6 @@ class _Puzzle:
         for which function returns None are skipped
         """
         answers = {}
-        prefix_format = "{}:{}-{}-{}: {}"
         sessions = self.sessions
         if not sessions:
             if input is None or self.operation_type == OperationType.SUBMIT:
@@ -76,9 +75,7 @@ class _Puzzle:
                 continue
             answer = str(result)
             answers[session] = answer
-            prefix = prefix_format.format(
-                session, self.year, self.day, self.part, answer
-            )
+            prefix = f"{session}:{self.year}-{self.day}-{self.part}: {answer}"
             if self.operation_type == OperationType.SUBMIT:
                 message = submit_output(self.year, self.day, self.part, session, answer)
                 symbol = "✓" if message == CORRECT_ANSWER_MESSAGE else "❌"
