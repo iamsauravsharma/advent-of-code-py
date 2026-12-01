@@ -3,9 +3,12 @@
 import json
 import os
 from pathlib import Path
-from typing import List
 
 from platformdirs import user_config_dir
+
+
+class SessionNotFoundError(Exception):
+    """Raised when a session is not present in the config file"""
 
 
 class Data:
@@ -34,8 +37,10 @@ class Data:
         """Delete Session from config files"""
         try:
             self.session_list.pop(session)
-        except KeyError:
-            raise Exception("Value with name {} not found over config".format(session))
+        except KeyError as err:
+            raise SessionNotFoundError(
+                f"Value with name {session} not found over config"
+            ) from err
 
 
 def read_json_file(config_file: Path) -> Data:
@@ -78,7 +83,7 @@ def print_all_session():
     json_dict = json.loads(data.to_json())
     json_data = json_dict.get("session_list")
     for key, val in json_data.items():
-        print("{} = {}".format(key, val))
+        print(f"{key} = {val}")
 
 
 def get_session_value(session_name: str) -> str:
@@ -90,10 +95,10 @@ def get_session_value(session_name: str) -> str:
     session_value = json_data.get(session_name)
     if session_value is not None:
         return session_value
-    raise Exception("{} key is not present in config file".format(session_name))
+    raise SessionNotFoundError(f"{session_name} key is not present in config file")
 
 
-def get_all_session() -> List[str]:
+def get_all_session() -> list[str]:
     """Return all session name"""
     config_file = config_file_path()
     data = read_json_file(config_file)

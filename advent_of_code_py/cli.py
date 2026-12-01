@@ -1,7 +1,5 @@
 """Main CLI for advent-of-code helper tool"""
 
-from typing import List
-
 import click
 
 from .cache_file import delete_input
@@ -66,7 +64,7 @@ def remove_config_data(name: str):
     multiple=True,
     help="Pass session name or use all session as default",
 )
-def download(years: List[int], days: List[int], sessions: List[int]):
+def download(years: list[int], days: list[int], sessions: list[int]):
     if not years:
         years = [get_current_year()]
     if not days:
@@ -101,7 +99,7 @@ def download(years: List[int], days: List[int], sessions: List[int]):
     multiple=True,
     help="Session from which input file is to be deleted default all session",
 )
-def remove_cache(years: List[int], days: List[int], sessions: List[int]):
+def remove_cache(years: list[int], days: list[int], sessions: list[int]):
     if not years:
         years = list(range(2015, get_current_year() + 1))
     if not days:

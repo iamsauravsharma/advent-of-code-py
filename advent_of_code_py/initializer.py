@@ -6,7 +6,8 @@ function runner
 from __future__ import annotations
 
 import inspect
-from typing import Callable, Dict, TypeVar
+from collections.abc import Callable
+from typing import TypeVar
 
 T = TypeVar("T")
 
@@ -21,7 +22,7 @@ class Initializer:
 
     def __init__(self):
         """Initialize a Initializer class"""
-        self.function_list: Dict[str, Callable[[str], T]] = {}
+        self.function_list: dict[str, Callable[[str], T]] = {}
 
     def add(self, **kwargs):
         """Add a function to a Initializer class"""
@@ -44,9 +45,7 @@ class Initializer:
         """List all of the function and its alias"""
         for keys, value in self.function_list.items():
             print(
-                "{:10} -> {}.{}".format(
-                    keys, inspect.getmodule(value.get_function()).__name__, value
-                )
+                f"{keys:10} -> {inspect.getmodule(value.get_function()).__name__}.{value}"
             )
 
     def get_function_list(self):

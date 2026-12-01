@@ -9,4 +9,4 @@ from .initializer import Initializer
 from .puzzle import solve, submit
 from .runner import advent_runner
 
-__all__ = ["Initializer", "solve", "submit", "advent_runner"]
+__all__ = ["Initializer", "advent_runner", "solve", "submit"]

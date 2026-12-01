@@ -51,7 +51,7 @@ def save_submitted_answer(
     """Save submitted input to file of problem"""
     submitted_file = cache_file_path(year, day, session, FileType.SUBMISSION_FILE)
     with submitted_file.open("a") as opened_file:
-        opened_file.write("{}!{}:{}\n".format(part, answer, message))
+        opened_file.write(f"{part}!{answer}:{message}\n")
 
 
 def last_submitted_answer_message(

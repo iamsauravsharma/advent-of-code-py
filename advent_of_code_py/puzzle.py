@@ -1,7 +1,8 @@
 """module used for defining puzzle decorator for submitting or solving problem"""
 
+from collections.abc import Callable
 from enum import Enum
-from typing import Callable, List, Optional, TypeVar
+from typing import TypeVar
 
 from .cache_file import get_cache_file_data
 from .config_file import get_all_session
@@ -25,7 +26,7 @@ class _Puzzle:
         day: int,
         part: int,
         operation_type: OperationType,
-        sessions: Optional[List[str]] = None,
+        sessions: list[str] | None = None,
     ):
         """Initialize _Puzzle class"""
         self.function: Callable[[str], T] = function
@@ -34,19 +35,19 @@ class _Puzzle:
         self.part: int = part
         self.operation_type: OperationType = operation_type
         if sessions is None:
-            self.sessions: List[str] = get_all_session()
+            self.sessions: list[str] = get_all_session()
         else:
-            self.sessions: List[str] = sessions
+            self.sessions: list[str] = sessions
 
     def __repr__(self):
         """Return repr value of class which is set to function __name__"""
-        return "{}".format(self.function.__name__)
+        return f"{self.function.__name__}"
 
     def get_function(self):
         """Get function from a class"""
         return self.function
 
-    def __call__(self, input: Optional[str] = None):
+    def __call__(self, input: str | None = None):
         """Caller for _Puzzle class"""
         for session in self.sessions:
             if input is None:
@@ -82,18 +83,14 @@ class _Puzzle:
                             )
                         )
                 elif self.operation_type == OperationType.SOLVE:
-                    print(
-                        "{}:{}-{}-{}: {}".format(
-                            session, self.year, self.day, self.part, answer
-                        )
-                    )
+                    print(f"{session}:{self.year}-{self.day}-{self.part}: {answer}")
 
 
 def submit(
     year: int,
     day: int,
     part: int,
-    session_list: Optional[List[str]] = None,
+    session_list: list[str] | None = None,
 ):
     """
     Puzzle decorator used to submit a solution to advent of code server and provide
@@ -119,7 +116,7 @@ def solve(
     year: int,
     day: int,
     part: int,
-    session_list: Optional[List[str]] = None,
+    session_list: list[str] | None = None,
 ):
     """
     Puzzle decorator used to only solve a problem & print output value. It doesn't
