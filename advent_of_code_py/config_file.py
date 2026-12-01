@@ -16,18 +16,19 @@ class Data:
 
     def __init__(self, **kwargs: str):
         """Initialize Data class"""
-        self.session_list = kwargs
+        self.session_list: dict[str, str] = kwargs
 
     def to_json(self) -> str:
         """Convert Data to JSON type"""
-        return json.dumps(self.__dict__, indent=4, sort_keys=True)
+        return json.dumps({"session_list": self.session_list}, indent=4, sort_keys=True)
 
     @classmethod
     def from_json(cls, json_str: str):
         """Create Data type from JSON"""
+        if not json_str.strip():
+            return cls()
         json_dict = json.loads(json_str)
-        json_data = json_dict.get("session_list")
-        return cls(**json_data)
+        return cls(**(json_dict.get("session_list") or {}))
 
     def add_session(self, **kwargs: str):
         """Add new session or update session in a config file Data type."""
@@ -45,17 +46,23 @@ class Data:
 
 def read_json_file(config_file: Path) -> Data:
     """Read JSON file to return Data type"""
-    with config_file.open("a+") as opened_file:
-        opened_file.seek(0)
-        data = Data.from_json(opened_file.read())
-    return data
+    if not config_file.exists():
+        return Data()
+    return Data.from_json(config_file.read_text())
+
+
+def write_json_file(config_file: Path, data: Data):
+    """Write Data to JSON file. File is only readable by the user as it has secrets"""
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(config_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as opened_file:
+        opened_file.write(data.to_json())
+    os.chmod(config_file, 0o600)
 
 
 def config_file_path() -> Path:
     """Get Config file location"""
-    config_location = user_config_dir()
-    config_file = os.path.join(config_location, "aoc-config.json")
-    return Path(config_file)
+    return Path(user_config_dir()) / "aoc-config.json"
 
 
 def add_to_json(**kwargs: str):
@@ -63,8 +70,7 @@ def add_to_json(**kwargs: str):
     config_file = config_file_path()
     data = read_json_file(config_file)
     data.add_session(**kwargs)
-    with config_file.open("w") as opened_file:
-        opened_file.write(data.to_json())
+    write_json_file(config_file, data)
 
 
 def delete_from_json(session: str):
@@ -72,37 +78,23 @@ def delete_from_json(session: str):
     config_file = config_file_path()
     data = read_json_file(config_file)
     data.delete_session(session)
-    with open(config_file, "w") as opened_file:
-        opened_file.write(data.to_json())
+    write_json_file(config_file, data)
 
 
 def print_all_session():
     """List all session from a JSON file along with value"""
-    config_file = config_file_path()
-    data = read_json_file(config_file)
-    json_dict = json.loads(data.to_json())
-    json_data = json_dict.get("session_list")
-    for key, val in json_data.items():
+    for key, val in read_json_file(config_file_path()).session_list.items():
         print(f"{key} = {val}")
 
 
 def get_session_value(session_name: str) -> str:
     """Return session name value from JSON config file"""
-    config_file = config_file_path()
-    data = read_json_file(config_file)
-    json_dict = json.loads(data.to_json())
-    json_data = json_dict.get("session_list")
-    session_value = json_data.get(session_name)
-    if session_value is not None:
-        return session_value
-    raise SessionNotFoundError(f"{session_name} key is not present in config file")
+    session_value = read_json_file(config_file_path()).session_list.get(session_name)
+    if session_value is None:
+        raise SessionNotFoundError(f"{session_name} key is not present in config file")
+    return session_value
 
 
 def get_all_session() -> list[str]:
     """Return all session name"""
-    config_file = config_file_path()
-    data = read_json_file(config_file)
-    json_dict = json.loads(data.to_json())
-    json_data = json_dict.get("session_list")
-    session_list = list(json_data.keys())
-    return session_list
+    return list(read_json_file(config_file_path()).session_list)

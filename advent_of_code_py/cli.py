@@ -10,7 +10,7 @@ from .config_file import (
     print_all_session,
 )
 from .server_action import download_input
-from .utils import get_current_year, get_day
+from .utils import days_in_year, get_current_year, get_day
 
 
 @click.group(help="CLI tool to perform action related to advent-of-code")
@@ -47,6 +47,7 @@ def remove_config_data(name: str):
     "--year",
     "-y",
     "years",
+    type=click.IntRange(min=2015),
     multiple=True,
     help="Pass input download year [default: latest year of problem]",
 )
@@ -54,8 +55,9 @@ def remove_config_data(name: str):
     "--day",
     "-d",
     "days",
+    type=click.IntRange(1, 25),
     multiple=True,
-    help="Pass input download day [default: latest problem day or day 1 of old year]",
+    help="Pass input download day [default: latest unlocked day of a year]",
 )
 @click.option(
     "--session",
@@ -64,15 +66,18 @@ def remove_config_data(name: str):
     multiple=True,
     help="Pass session name or use all session as default",
 )
-def download(years: list[int], days: list[int], sessions: list[int]):
+def download(years: tuple[int, ...], days: tuple[int, ...], sessions: tuple[str, ...]):
     if not years:
-        years = [get_current_year()]
-    if not days:
-        days = [get_day()]
+        years = (get_current_year(),)
     if not sessions:
-        sessions = get_all_session()
+        sessions = tuple(get_all_session())
     for year in years:
-        for day in days:
+        year_days = days or (get_day(year),)
+        for day in year_days:
+            if day > days_in_year(year):
+                raise click.BadParameter(
+                    f"{year} only has {days_in_year(year)} days", param_hint="--day"
+                )
             for session in sessions:
                 download_input(year, day, session)
 
@@ -82,6 +87,7 @@ def download(years: list[int], days: list[int], sessions: list[int]):
     "--year",
     "-y",
     "years",
+    type=click.IntRange(min=2015),
     multiple=True,
     help="Year from which input is to be delete default all",
 )
@@ -89,6 +95,7 @@ def download(years: list[int], days: list[int], sessions: list[int]):
     "--day",
     "-d",
     "days",
+    type=click.IntRange(1, 25),
     multiple=True,
     help="Day from which input file is to be delete default all day",
 )
@@ -99,14 +106,14 @@ def download(years: list[int], days: list[int], sessions: list[int]):
     multiple=True,
     help="Session from which input file is to be deleted default all session",
 )
-def remove_cache(years: list[int], days: list[int], sessions: list[int]):
+def remove_cache(
+    years: tuple[int, ...], days: tuple[int, ...], sessions: tuple[str, ...]
+):
     if not years:
-        years = list(range(2015, get_current_year() + 1))
-    if not days:
-        days = list(range(1, 26))
+        years = tuple(range(2015, get_current_year() + 1))
     if not sessions:
-        sessions = get_all_session()
+        sessions = tuple(get_all_session())
     for year in years:
-        for day in days:
+        for day in days or range(1, days_in_year(year) + 1):
             for session in sessions:
                 delete_input(year, day, session)

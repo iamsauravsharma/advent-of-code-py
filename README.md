@@ -8,79 +8,143 @@
 | :--------------------------------------------: | :------------------------------------: |
 | [![License: MIT][license_badge]][license_link] | [![PyPI][project_badge]][project_link] |
 
-## Usage
+## Installation
 
-### Installation
+Requires Python 3.11 or newer.
 
-To install advent-of-code-py run following command which installs advent-of-code-py CLI and advent_of_code_py library.
+Add advent-of-code-py to a project with [uv][uv_link]:
+
+```bash
+uv add advent-of-code-py
+```
+
+**OR** install only the CLI as a tool:
+
+```bash
+uv tool install advent-of-code-py
+```
+
+**OR** use pip:
 
 ```bash
 pip install advent-of-code-py
 ```
 
-**OR**
+## Usage
 
-```bash
-poetry add advent-of-code-py
-```
+### Session configuration
 
-### Usage
-
-Initially for advent-of-code-py to work it need session value or session ID which you can obtain by viewing cookie while visiting advent of code server.
-After collecting session cookie value you need to add those values in config using advent-of-code-py CLI
+advent-of-code-py needs your session cookie. You can get it from your browser's cookies while logged in
+to the Advent of Code website. Add it to the config with a name of your choice:
 
 ```bash
 advent-of-code-py config add <session-name> <session-value>
 ```
 
-Now you can import library by using
+You can add multiple sessions. The config file is created only readable by your user as it contains secrets.
+
+```bash
+advent-of-code-py config list            # list all sessions
+advent-of-code-py config remove <name>   # remove a session
+```
+
+### CLI
+
+```bash
+# download input of latest unlocked puzzle for all sessions
+advent-of-code-py download
+
+# download specific years, days and sessions (options can be repeated)
+advent-of-code-py download -y 2024 -d 1 -d 2 -s <session-name>
+
+# delete cached inputs (defaults to every year, day and session)
+advent-of-code-py remove -y 2024 -d 1
+```
+
+From 2025 onward Advent of Code has 12 puzzles per year instead of 25.
+
+### Library
+
+Use the `solve` or `submit` decorator on a function which takes puzzle input as a string and returns the answer.
 
 ```python
 import advent_of_code_py
-```
 
-After importing a library you can use either two decorator present which are solve and submit decorator for a function of puzzle
 
-For example:-
-
-```python
 @advent_of_code_py.submit(2018, 3, 1, session_list=["<session-name>"])
-def puzzle_2018_3_1(input=None):
+def puzzle_2018_3_1(data):
     # do some calculation with data and return final output
+    return final_output
+
+
+@advent_of_code_py.solve(2018, 3, 2)
+def puzzle_2018_3_2(data):
     return final_output
 ```
 
-Now after decorating function now you can call function like regular function call
+Call the decorated function to run it:
 
 ```python
 puzzle_2018_3_1()
 ```
 
-After calling function `final_output` value will be submitted by library to Advent of Code server for 2018 year day 3
-problem, then returns whether the submitted answer was correct or not. If session value is not provided then
-the solution will be submitted to all session value present in config file.
+When called without arguments the input of each session is downloaded (and cached) and the function runs once per
+session. If `session_list` is not provided all sessions present in the config are used.
 
-You can also use advent-of-code-py builtin Initializer and runner to create appropriate CLI for problem so
-problem can be run from CLI instead of modifying python file every time to run appropriate function
-To set advent-of-code-py puzzle as CLI
+- `solve` prints the answer.
+- `submit` submits the answer to the Advent of Code server and prints whether it was correct. Already submitted
+  answers are not submitted again and a submission within one minute of the previous one is blocked.
+
+You can also pass input directly, e.g. for the puzzle's example input:
 
 ```python
-@advent_of_code_py.advent_runner()
+puzzle_2018_3_2("example input")
+```
+
+The call returns a dictionary of session name to answer. If the function returns `None` nothing is printed or
+submitted for that session.
+
+### Creating a CLI for solutions
+
+Use the `Initializer` and `advent_runner` to create a CLI for your solutions, so you can run them without
+modifying python files every time.
+
+```python
+@advent_of_code_py.advent_runner
 def main_cli():
     initializer = advent_of_code_py.Initializer()
-    initializer.add(<function_alias>=<function>)
-    # for example to run above function you can write
-    initializer.add(p_3_1=puzzle_2018_3_1)
+    initializer.add(p_3_1=puzzle_2018_3_1, p_3_2=puzzle_2018_3_2)
     # add other functions ...
     return initializer
 ```
 
-Now you can set main_cli as entry points, and it will create CLI with the appropriate name and function which was added.
-So for example to run function puzzle_2018_3_1() you have to run command as `entry-point-name run p_3_1` which
-will run the appropriate function as well as submit as desired if the function was decorated by submit decorator or else
-prints its output if the function was decorated by solve decorator.
+Set `main_cli` as a script entry point in your `pyproject.toml`:
+
+```toml
+[project.scripts]
+aoc = "my_package.cli:main_cli"
+```
+
+Then:
+
+```bash
+aoc list        # list all functions and their alias
+aoc run p_3_1   # run a function by alias
+aoc all         # run all functions
+```
+
+## Development
+
+```bash
+uv sync
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+uv run nox   # run checks against all supported Python versions
+```
 
 [advent_of_code_link]: https://adventofcode.com
+[uv_link]: https://docs.astral.sh/uv/
 [license_badge]: https://img.shields.io/github/license/iamsauravsharma/advent-of-code-py.svg?style=for-the-badge
 [license_link]: LICENSE
 [project_badge]: https://img.shields.io/pypi/v/advent-of-code-py?style=for-the-badge&color=blue&logo=python
