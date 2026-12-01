@@ -7,9 +7,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
-from typing import TypeVar
-
-T = TypeVar("T")
+from typing import Any
 
 
 class Initializer:
@@ -22,9 +20,9 @@ class Initializer:
 
     def __init__(self):
         """Initialize a Initializer class"""
-        self.function_list: dict[str, Callable[[str], T]] = {}
+        self.function_list: dict[str, Callable[[], Any]] = {}
 
-    def add(self, **kwargs):
+    def add(self, **kwargs: Callable[[], Any]):
         """Add a function to a Initializer class"""
         self.function_list.update(kwargs)
 
@@ -34,7 +32,10 @@ class Initializer:
 
     def run(self, function_alias: str):
         """Run a certain function by their name/alias"""
-        self.function_list.get(function_alias)()
+        function = self.function_list.get(function_alias)
+        if function is None:
+            raise KeyError(f"No function with alias {function_alias!r} is present")
+        return function()
 
     def run_all(self):
         """Run all functions which are added to `Initializer`"""
@@ -43,10 +44,11 @@ class Initializer:
 
     def list_functions(self):
         """List all of the function and its alias"""
-        for keys, value in self.function_list.items():
-            print(
-                f"{keys:10} -> {inspect.getmodule(value.get_function()).__name__}.{value}"
-            )
+        for alias, value in self.function_list.items():
+            function = getattr(value, "get_function", lambda v=value: v)()
+            module = inspect.getmodule(function)
+            module_name = module.__name__ if module else "<unknown>"
+            print(f"{alias:10} -> {module_name}.{function.__name__}")
 
     def get_function_list(self):
         """Return all function_list which contain function_alias and function"""
