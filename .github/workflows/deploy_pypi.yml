@@ -9,6 +9,13 @@ jobs:
   publish_pypi:
     name: Publish to pypi
     runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/advent-of-code-py/
+    permissions:
+      contents: read
+      # required for PyPI trusted publishing
+      id-token: write
 
     steps:
       - uses: actions/checkout@v7
@@ -18,8 +25,6 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
       - name: Publish
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
         run: |
           uv build && uv publish
 
