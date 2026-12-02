@@ -53,36 +53,45 @@ class _Puzzle:
 
     def __call__(self, input: str | None = None) -> dict[str, str]:
         """
-        Run puzzle for every session and return mapping of session to answer. Sessions
-        for which function returns None are skipped
+        Run puzzle and return mapping of session to answer. Without input it runs for
+        every session using their puzzle input. With custom input (e.g. example input)
+        it runs once and only prints answer, it is never submitted. Result of None
+        is skipped
         """
-        answers = {}
+        if input is not None:
+            # answer of custom input is not answer of puzzle so it is never submitted
+            return self._run(CUSTOM_INPUT_SESSION, input, submit=False)
         sessions = self.sessions
         if not sessions:
-            if input is None or self.operation_type == OperationType.SUBMIT:
-                raise SessionNotFoundError(
-                    "No session configured. Add one with "
-                    "`advent-of-code-py config add <name> <value>`"
-                )
-            # custom input can be solved without any session
-            sessions = [CUSTOM_INPUT_SESSION]
+            raise SessionNotFoundError(
+                "No session configured. Add one with "
+                "`advent-of-code-py config add <name> <value>`"
+            )
+        answers = {}
         for session in sessions:
-            puzzle_input = input
-            if puzzle_input is None:
-                puzzle_input = get_cache_file_data(self.year, self.day, session)
-            result = self.function(puzzle_input)
-            if result is None:
-                continue
-            answer = str(result)
-            answers[session] = answer
-            prefix = f"{session}:{self.year}-{self.day}-{self.part}: {answer}"
-            if self.operation_type == OperationType.SUBMIT:
-                message = submit_output(self.year, self.day, self.part, session, answer)
-                symbol = "✓" if message == CORRECT_ANSWER_MESSAGE else "❌"
-                print(f"{prefix} {symbol} {message}")
-            else:
-                print(prefix)
+            puzzle_input = get_cache_file_data(self.year, self.day, session)
+            answers.update(
+                self._run(
+                    session,
+                    puzzle_input,
+                    submit=self.operation_type == OperationType.SUBMIT,
+                )
+            )
         return answers
+
+    def _run(self, session: str, puzzle_input: str, submit: bool) -> dict[str, str]:
+        result = self.function(puzzle_input)
+        if result is None:
+            return {}
+        answer = str(result)
+        prefix = f"{session}:{self.year}-{self.day}-{self.part}: {answer}"
+        if submit:
+            message = submit_output(self.year, self.day, self.part, session, answer)
+            symbol = "✓" if message == CORRECT_ANSWER_MESSAGE else "❌"
+            print(f"{prefix} {symbol} {message}")
+        else:
+            print(prefix)
+        return {session: answer}
 
 
 def submit(

@@ -9,6 +9,8 @@ from platformdirs import user_config_dir
 CONFIG_FILE_NAME = "aoc-config.json"
 # config file contains secrets so it is only readable and writable by user
 CONFIG_FILE_MODE = 0o600
+# number of last characters of session value shown when value is masked
+VISIBLE_SESSION_CHARACTERS = 4
 # session names starting with this prefix are reserved for internal use
 RESERVED_SESSION_PREFIX = "_"
 # label used when puzzle is solved with custom input instead of a session
@@ -99,10 +101,17 @@ def delete_from_json(session: str):
     write_json_file(config_file, data)
 
 
+def mask_session_value(value: str) -> str:
+    """Hide session value except last few characters to identify it"""
+    if len(value) <= 2 * VISIBLE_SESSION_CHARACTERS:
+        return "*" * len(value)
+    return "*" * 8 + value[-VISIBLE_SESSION_CHARACTERS:]
+
+
 def print_all_session():
-    """List all session from a JSON file along with value"""
+    """List all session from a JSON file along with masked value as it is a secret"""
     for key, val in read_json_file(config_file_path()).session_list.items():
-        print(f"{key} = {val}")
+        print(f"{key} = {mask_session_value(val)}")
 
 
 def get_session_value(session_name: str) -> str:

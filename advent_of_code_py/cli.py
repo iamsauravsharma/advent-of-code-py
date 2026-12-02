@@ -40,7 +40,7 @@ def add(name: str, session_value: str):
         raise click.BadParameter(str(err), param_hint="NAME") from err
 
 
-@config.command("list", help="list all session present in config")
+@config.command("list", help="list all session present in config with masked value")
 def list_config_session():
     print_all_session()
 
