@@ -13,9 +13,19 @@ CACHE_APP_NAME = "advent-of-code"
 SUBMISSION_COOLDOWN_SECONDS = 60.0
 
 # keys of submission file
-# {"last_submission_time": <unix time>, "answers": {<part>: {<answer>: <message>}}}
+# {
+#     "last_submission_time": <unix time>,
+#     "parts": {
+#         <part>: {
+#             "correct_answer": <answer or missing>,
+#             "submissions": [{"answer": ..., "message": ..., "time": <unix time>}]
+#         }
+#     }
+# }
 LAST_SUBMISSION_TIME_KEY = "last_submission_time"
-ANSWERS_KEY = "answers"
+PARTS_KEY = "parts"
+CORRECT_ANSWER_KEY = "correct_answer"
+SUBMISSIONS_KEY = "submissions"
 
 
 class FileType(Enum):
@@ -43,12 +53,48 @@ def get_cache_file_data(year: int, day: int, session: str) -> str:
 
 
 def save_submitted_answer(
-    year: int, day: int, part: int, session: str, answer: str, message: str
+    year: int,
+    day: int,
+    part: int,
+    session: str,
+    answer: str,
+    message: str,
+    correct: bool = False,
 ):
-    """Save submitted answer and its result message to the submission file"""
+    """
+    Add submitted answer and its result message to submission history of a part.
+    Correct answer is also saved as correct answer of the part
+    """
     data = _read_submission_data(year, day, session)
-    data.setdefault(ANSWERS_KEY, {}).setdefault(str(part), {})[answer] = message
+    part_data = _part_data(data, part)
+    part_data.setdefault(SUBMISSIONS_KEY, []).append(
+        {"answer": answer, "message": message, "time": time.time()}
+    )
+    if correct:
+        part_data[CORRECT_ANSWER_KEY] = answer
     _write_submission_data(year, day, session, data)
+
+
+def save_correct_answer(year: int, day: int, part: int, session: str, answer: str):
+    """
+    Save correct answer of a part without adding a submission, e.g. when answer is
+    known from puzzle page
+    """
+    data = _read_submission_data(year, day, session)
+    _part_data(data, part)[CORRECT_ANSWER_KEY] = answer
+    _write_submission_data(year, day, session, data)
+
+
+def correct_answer(year: int, day: int, part: int, session: str) -> str | None:
+    """Return correct answer of a part if it is known"""
+    part_data = _read_submission_data(year, day, session).get(PARTS_KEY, {})
+    return part_data.get(str(part), {}).get(CORRECT_ANSWER_KEY)
+
+
+def submissions(year: int, day: int, part: int, session: str) -> list[dict[str, Any]]:
+    """Return submission history of a part in order of submission"""
+    part_data = _read_submission_data(year, day, session).get(PARTS_KEY, {})
+    return list(part_data.get(str(part), {}).get(SUBMISSIONS_KEY, []))
 
 
 def last_submitted_answer_message(
@@ -56,10 +102,12 @@ def last_submitted_answer_message(
 ) -> str:
     """
     Check if answer is already submitted by user if submitted return message of last
-    submission otherwise return an empty string
+    submission of that answer otherwise return an empty string
     """
-    data = _read_submission_data(year, day, session)
-    return data.get(ANSWERS_KEY, {}).get(str(part), {}).get(output, "")
+    for submission in reversed(submissions(year, day, part, session)):
+        if submission.get("answer") == output:
+            return submission.get("message", "")
+    return ""
 
 
 def save_last_submission_time(year: int, day: int, session: str):
@@ -153,6 +201,10 @@ def _read_submission_data(year: int, day: int, session: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _part_data(data: dict[str, Any], part: int) -> dict[str, Any]:
+    return data.setdefault(PARTS_KEY, {}).setdefault(str(part), {})
 
 
 def _write_submission_data(year: int, day: int, session: str, data: dict[str, Any]):

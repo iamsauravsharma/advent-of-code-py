@@ -1,6 +1,7 @@
 """module which performs server related actions such as submitting and downloading"""
 
 import re
+import time
 from email.utils import getaddresses
 from http import HTTPStatus
 from importlib.metadata import metadata
@@ -9,8 +10,10 @@ import requests
 
 from .cache_file import (
     check_less_than_one_min_submission,
+    correct_answer,
     input_data_is_downloaded,
     last_submitted_answer_message,
+    save_correct_answer,
     save_input_to_cache,
     save_last_submission_time,
     save_submitted_answer,
@@ -46,6 +49,14 @@ def _user_agent() -> str:
 USER_AGENT = _user_agent()
 HEADERS = {"User-Agent": USER_AGENT}
 TIMEOUT_SECONDS = 30
+# GET requests are retried on transient errors with exponential backoff (1s, 2s).
+# Submit is never retried as it is not safe to send same answer twice. 500 is not
+# retried as advent of code returns it for invalid session
+RETRY_ATTEMPTS = 3
+RETRY_BACKOFF_SECONDS = 1.0
+RETRY_STATUS_CODES = frozenset(
+    {HTTPStatus.BAD_GATEWAY, HTTPStatus.SERVICE_UNAVAILABLE, HTTPStatus.GATEWAY_TIMEOUT}
+)
 
 # puzzle page lists answer of every solved part in order of part
 SOLVED_ANSWER_PATTERN = re.compile(r"Your puzzle answer was <code>(.*?)</code>")
@@ -86,12 +97,24 @@ class StatusError(Exception):
 
 
 def _get(url: str, session_value: str) -> requests.Response:
-    return requests.get(
-        url,
-        cookies={"session": session_value},
-        headers=HEADERS,
-        timeout=TIMEOUT_SECONDS,
-    )
+    """GET request which is retried on connection error, timeout and 502/503/504"""
+    for attempt in range(RETRY_ATTEMPTS):
+        last_attempt = attempt == RETRY_ATTEMPTS - 1
+        try:
+            response = requests.get(
+                url,
+                cookies={"session": session_value},
+                headers=HEADERS,
+                timeout=TIMEOUT_SECONDS,
+            )
+        except (requests.ConnectionError, requests.Timeout):
+            if last_attempt:
+                raise
+        else:
+            if last_attempt or response.status_code not in RETRY_STATUS_CODES:
+                return response
+        time.sleep(RETRY_BACKOFF_SECONDS * 2**attempt)
+    raise AssertionError("unreachable")
 
 
 def download_input(year: int, day: int, session: str):
@@ -121,8 +144,17 @@ def solved_answers(year: int, day: int, session_value: str) -> list[str] | None:
     return SOLVED_ANSWER_PATTERN.findall(response.text)
 
 
+def _solved_message(solved_answer: str, output: str) -> str:
+    if solved_answer == output:
+        return CORRECT_ANSWER_MESSAGE
+    return ALREADY_SOLVED_MESSAGE.format(solved_answer)
+
+
 def submit_output(year: int, day: int, part: int, session: str, output: str) -> str:
     """Submit solution output to a advent of code server"""
+    known_correct = correct_answer(year, day, part, session)
+    if known_correct is not None:
+        return _solved_message(known_correct, output)
     submitted_message = last_submitted_answer_message(year, day, part, session, output)
     if submitted_message:
         return submitted_message
@@ -132,12 +164,8 @@ def submit_output(year: int, day: int, part: int, session: str, output: str) -> 
     answers = solved_answers(year, day, session_value)
     if answers is not None and len(answers) >= part:
         solved_answer = answers[part - 1]
-        if solved_answer == output:
-            message = CORRECT_ANSWER_MESSAGE
-        else:
-            message = ALREADY_SOLVED_MESSAGE.format(solved_answer)
-        save_submitted_answer(year, day, part, session, output, message)
-        return message
+        save_correct_answer(year, day, part, session, solved_answer)
+        return _solved_message(solved_answer, output)
     if check_less_than_one_min_submission(year, day, session):
         return WAIT_MESSAGE
     save_last_submission_time(year, day, session)
@@ -155,7 +183,9 @@ def submit_output(year: int, day: int, part: int, session: str, output: str) -> 
         )
     text_data = response.text
     if "That's the right answer" in text_data:
-        save_submitted_answer(year, day, part, session, output, CORRECT_ANSWER_MESSAGE)
+        save_submitted_answer(
+            year, day, part, session, output, CORRECT_ANSWER_MESSAGE, correct=True
+        )
         return CORRECT_ANSWER_MESSAGE
     for response_text, message in WRONG_ANSWER_RESPONSES:
         if response_text in text_data:

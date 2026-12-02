@@ -24,3 +24,5 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(server_action.requests, "get", blocked)
     monkeypatch.setattr(server_action.requests, "post", blocked)
+    # retry backoff must not slow tests down
+    monkeypatch.setattr(server_action.time, "sleep", lambda seconds: None)

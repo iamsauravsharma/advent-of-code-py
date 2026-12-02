@@ -2,13 +2,17 @@
 
 import json
 import os
+import time
 from pathlib import Path
+from typing import Any
 
 from platformdirs import user_config_dir
 
 CONFIG_FILE_NAME = "aoc-config.json"
 # config file contains secrets so it is only readable and writable by user
 CONFIG_FILE_MODE = 0o600
+SESSIONS_KEY = "sessions"
+VALUE_KEY = "value"
 # number of last characters of session value shown when value is masked
 VISIBLE_SESSION_CHARACTERS = 4
 # session names starting with this prefix are reserved for internal use
@@ -39,15 +43,19 @@ class SessionExistsError(ValueError):
 
 
 class Data:
-    """Class to store data about a config file of advent-of-code"""
+    """
+    Class to store data about a config file of advent-of-code. Every session has
+    its value and result of last check:
+    {"sessions": {<name>: {"value": ..., "user": ..., "valid": ..., "checked_at": ...}}}
+    """
 
-    def __init__(self, **kwargs: str):
+    def __init__(self, sessions: dict[str, dict[str, Any]] | None = None):
         """Initialize Data class"""
-        self.session_list: dict[str, str] = kwargs
+        self.sessions: dict[str, dict[str, Any]] = sessions or {}
 
     def to_json(self) -> str:
         """Convert Data to JSON type"""
-        return json.dumps({"session_list": self.session_list}, indent=4, sort_keys=True)
+        return json.dumps({SESSIONS_KEY: self.sessions}, indent=4, sort_keys=True)
 
     @classmethod
     def from_json(cls, json_str: str):
@@ -55,35 +63,52 @@ class Data:
         if not json_str.strip():
             return cls()
         json_dict = json.loads(json_str)
-        return cls(**(json_dict.get("session_list") or {}))
+        return cls(json_dict.get(SESSIONS_KEY) or {})
 
     def add_session(self, **kwargs: str):
-        """Add new session or update session in a config file Data type."""
+        """
+        Add new session or update session in a config file Data type. Saved check
+        result is kept only when value is not changed
+        """
         for name in kwargs:
             if name.startswith(RESERVED_SESSION_PREFIX):
                 raise ReservedSessionNameError(
                     f"Session name {name!r} is reserved. Names starting with "
                     f"{RESERVED_SESSION_PREFIX!r} are reserved"
                 )
-        self.session_list.update(kwargs)
+        for name, value in kwargs.items():
+            entry = self.sessions.get(name)
+            if entry is None or entry.get(VALUE_KEY) != value:
+                self.sessions[name] = {VALUE_KEY: value}
+
+    def set_check_result(self, name: str, valid: bool, user: str | None):
+        """Save result of checking session with advent of code server"""
+        entry = self._entry(name)
+        entry["valid"] = valid
+        entry["user"] = user
+        entry["checked_at"] = time.time()
 
     def rename_session(self, old: str, new: str):
-        """Rename session keeping its value"""
-        if old not in self.session_list:
-            raise SessionNotFoundError(f"Value with name {old} not found over config")
-        if new in self.session_list:
+        """Rename session keeping its value and check result"""
+        entry = self._entry(old)
+        if new in self.sessions:
             raise SessionExistsError(f"Session with name {new!r} already exists")
         # add first so invalid new name raises before old session is removed
-        self.add_session(**{new: self.session_list[old]})
-        del self.session_list[old]
+        self.add_session(**{new: entry[VALUE_KEY]})
+        self.sessions[new] = entry
+        del self.sessions[old]
 
     def delete_session(self, session: str):
         """Delete Session from config files"""
+        self._entry(session)
+        del self.sessions[session]
+
+    def _entry(self, name: str) -> dict[str, Any]:
         try:
-            self.session_list.pop(session)
+            return self.sessions[name]
         except KeyError as err:
             raise SessionNotFoundError(
-                f"Value with name {session} not found over config"
+                f"Value with name {name} not found over config"
             ) from err
 
 
@@ -148,10 +173,10 @@ def get_session_value(session_name: str) -> str:
                 f"{ENV_SESSION_VARIABLE} environment variable is not set"
             )
         return session_value
-    session_value = read_json_file(config_file_path()).session_list.get(session_name)
-    if session_value is None:
+    entry = read_json_file(config_file_path()).sessions.get(session_name)
+    if entry is None:
         raise SessionNotFoundError(f"{session_name} key is not present in config file")
-    return session_value
+    return entry[VALUE_KEY]
 
 
 def get_all_session() -> list[str]:
@@ -159,7 +184,7 @@ def get_all_session() -> list[str]:
     Return all session name present in config. If config does not have any session
     then ENV_SESSION is returned when AOC_SESSION environment variable is set
     """
-    sessions = list(read_json_file(config_file_path()).session_list)
+    sessions = list(read_json_file(config_file_path()).sessions)
     if not sessions and env_session_value() is not None:
         return [ENV_SESSION]
     return sessions
@@ -174,3 +199,27 @@ def rename_in_json(old: str, new: str):
     data = read_json_file(config_file)
     data.rename_session(old, new)
     write_json_file(config_file, data)
+
+
+def save_check_result(session_name: str, valid: bool, user: str | None):
+    """
+    Save result of checking session with advent of code server. Nothing is saved
+    for ENV_SESSION as it is not stored in config
+    """
+    if session_name == ENV_SESSION:
+        return
+    config_file = config_file_path()
+    data = read_json_file(config_file)
+    data.set_check_result(session_name, valid, user)
+    write_json_file(config_file, data)
+
+
+def get_check_result(session_name: str) -> dict[str, Any] | None:
+    """
+    Return saved result of last check of a session with keys valid, user and
+    checked_at. None if session was never checked
+    """
+    entry = read_json_file(config_file_path()).sessions.get(session_name, {})
+    if "checked_at" not in entry:
+        return None
+    return {key: entry.get(key) for key in ("valid", "user", "checked_at")}

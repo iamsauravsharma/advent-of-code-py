@@ -2,12 +2,14 @@ import datetime
 import pathlib
 import stat
 import sys
+import time
 
 import pytest
 from typer.testing import CliRunner
 
 from advent_of_code_py import (
     Initializer,
+    PuzzleResult,
     advent_runner,
     cache_file,
     cli,
@@ -20,20 +22,49 @@ from advent_of_code_py import (
 )
 
 
+def answers(results):
+    """Return mapping of session to answer from puzzle results"""
+    return {session: result.answer for session, result in results.items()}
+
+
 class FakeResponse:
     def __init__(self, status_code: int, text: str):
         self.status_code = status_code
         self.text = text
 
 
-def test_config_add_on_fresh_install_is_private():
+def test_config_add_on_fresh_install_is_private(monkeypatch):
+    fake_server(monkeypatch)
     result = CliRunner().invoke(cli.app, ["config", "add", "me", "secret"])
     assert result.exit_code == 0, result.output
+    assert "Added session 'me' (logged in as Tester)" in result.stdout
     assert config_file.get_session_value("me") == "secret"
     assert config_file.get_all_session() == ["me"]
+    check_result = config_file.get_check_result("me")
+    assert check_result["valid"] is True
+    assert check_result["user"] == "Tester"
     if sys.platform != "win32":
         mode = stat.S_IMODE(config_file.config_file_path().stat().st_mode)
         assert mode == 0o600
+
+
+def test_config_add_invalid_or_offline_session_is_saved_with_warning(monkeypatch):
+    fake_server(monkeypatch)
+    result = CliRunner().invoke(cli.app, ["config", "add", "old", "expired"])
+    assert result.exit_code == 0
+    assert "Warning: session 'old' is invalid or expired" in result.stderr
+    assert config_file.get_check_result("old")["valid"] is False
+
+    def failing_get(*args, **kwargs):
+        raise server_action.requests.ConnectionError("offline")
+
+    monkeypatch.setattr(server_action.requests, "get", failing_get)
+    result = CliRunner().invoke(cli.app, ["config", "add", "new", "value"])
+    assert result.exit_code == 0
+    assert "could not check (ConnectionError)" in result.stderr
+    # nothing is known about session which could not be checked
+    assert config_file.get_check_result("new") is None
+    assert config_file.get_session_value("new") == "value"
 
 
 def test_config_remove_missing_session():
@@ -81,9 +112,9 @@ def test_solve_uses_input_of_each_session(monkeypatch):
     def part_1(data):
         return data.upper()
 
-    assert part_1() == {"a": "INPUT A", "b": "INPUT B"}
+    assert answers(part_1()) == {"a": "INPUT A", "b": "INPUT B"}
     # custom input runs once and is labelled as custom input
-    assert part_1("custom") == {"_input": "CUSTOM"}
+    assert answers(part_1("custom")) == {"_input": "CUSTOM"}
     assert part_1.__name__ == "part_1"
 
 
@@ -106,14 +137,14 @@ def test_submit_skips_none_and_reports_result(monkeypatch, capsys):
     def nothing(data):
         return None
 
-    assert nothing() == {}
+    assert answers(nothing()) == {}
     assert posted == []
 
     @submit(2020, 1, 1)
     def answer(data):
         return 42
 
-    assert answer() == {"s": "42"}
+    assert answers(answer()) == {"s": "42"}
     assert posted == [{"level": 1, "answer": "42"}]
     assert "✓" in capsys.readouterr().out
     # resubmitting same answer is served from cache
@@ -131,7 +162,7 @@ def test_days_in_year(monkeypatch):
 
 @pytest.mark.parametrize("decorator", [advent_runner, advent_runner()])
 def test_runner(decorator, capsys, monkeypatch):
-    @solve(2020, 1, 1, session_list=["s"])
+    @solve(2020, 1, 1, sessions=["s"])
     def part_1(data):
         return "ok"
 
@@ -168,7 +199,7 @@ def test_solve_custom_input_without_session():
     def part_1(data):
         return len(data)
 
-    assert part_1("abc") == {"_input": "3"}
+    assert answers(part_1("abc")) == {"_input": "3"}
     with pytest.raises(config_file.SessionNotFoundError):
         part_1()
 
@@ -178,7 +209,7 @@ def test_solve_custom_input_without_session():
 
     # custom input is never submitted so it does not need a session. Any request
     # would fail as network is disabled in tests
-    assert part_2("abc") == {"_input": "1"}
+    assert answers(part_2("abc")) == {"_input": "1"}
     with pytest.raises(config_file.SessionNotFoundError):
         part_2()
 
@@ -221,12 +252,17 @@ def test_submit_already_solved_part_is_not_submitted(
     def solution(data):
         return answer
 
-    solution()
-    # result is cached so next run does not need any request
-    assert (
-        cache_file.last_submitted_answer_message(2020, 1, part, "s", str(answer))
-        == message
-    )
+    assert solution()["s"].message == message
+    # correct answer from puzzle page is saved without adding a submission
+    assert cache_file.correct_answer(2020, 1, part, "s") == ("11", "22")[part - 1]
+    assert cache_file.submissions(2020, 1, part, "s") == []
+
+    # next run does not need any request
+    def blocked(*args, **kwargs):
+        raise AssertionError("request should not be made")
+
+    monkeypatch.setattr(server_action.requests, "get", blocked)
+    assert solution()["s"].message == message
 
 
 def test_submit_locked_part(monkeypatch):
@@ -261,12 +297,12 @@ SOLUTION_FILE = """
 from advent_of_code_py import solve
 
 
-@solve({year}, {day}, 1, session_list=["s"])
+@solve({year}, {day}, 1, sessions=["s"])
 def part_1(data):
     return "{year}-{day}-1"
 
 
-@solve({year}, {day}, 2, session_list=["s"])
+@solve({year}, {day}, 2, sessions=["s"])
 def part_2(data):
     return "{year}-{day}-2"
 """
@@ -308,7 +344,7 @@ def test_from_package_discovers_and_sorts(solutions_package, capsys):
 
 def test_run_by_alias(solutions_package):
     initializer = Initializer.from_package(solutions_package)
-    assert initializer.run("2026-1-1") == {"s": "2026-1-1"}
+    assert answers(initializer.run("2026-1-1")) == {"s": "2026-1-1"}
     # group of aliases is not supported
     with pytest.raises(KeyError):
         initializer.run("2026-1")
@@ -339,28 +375,57 @@ def test_add_package_duplicate_alias(tmp_path, monkeypatch):
         Initializer.from_package("duplicate_solutions")
 
 
-def test_config_list_masks_value_and_shows_user(monkeypatch):
+def test_config_list_uses_saved_check_result(monkeypatch):
     secret = "53616c7465645f5fabcdef"
     fake_server(monkeypatch, valid_sessions=(secret,))
-    config_file.add_to_json(me=secret, longer="expired_value_9876")
+    config_file.add_to_json(
+        me=secret, longer="expired_value_9876", unchecked="never_checked_1234"
+    )
+    CliRunner().invoke(cli.app, ["config", "check", "me", "longer"])
+
+    def blocked(*args, **kwargs):
+        raise AssertionError("config list must not make request")
+
+    monkeypatch.setattr(server_action.requests, "get", blocked)
     result = CliRunner().invoke(cli.app, ["config", "list"])
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
     assert secret not in result.output
-    assert result.output.splitlines() == [
-        "longer = ********9876 (invalid or expired)",
-        "me     = ********cdef (Tester)",
+    assert result.stdout.splitlines() == [
+        "longer    = ********9876 (invalid or expired)",
+        "me        = ********cdef (Tester)",
+        "unchecked = ********1234 (unknown, run `aocpy config check`)",
     ]
 
 
-def test_config_list_offline(monkeypatch):
+def test_config_list_suggests_check_for_old_result(monkeypatch):
+    config_file.add_to_json(me="53616c7465645f5fabcdef")
+    config_file.save_check_result("me", True, "Tester")
+    later = time.time() + 31 * 24 * 60 * 60
+    monkeypatch.setattr(cli.config.time, "time", lambda: later)
+    result = CliRunner().invoke(cli.app, ["config", "list"])
+    assert "checked long ago, run `aocpy config check`" in result.stdout
+
+
+def test_changing_session_value_resets_check_result():
+    config_file.add_to_json(me="first")
+    config_file.save_check_result("me", True, "Tester")
+    config_file.add_to_json(me="first")
+    assert config_file.get_check_result("me")["user"] == "Tester"
+    config_file.add_to_json(me="second")
+    assert config_file.get_check_result("me") is None
+
+
+def test_config_check_network_error_keeps_saved_result(monkeypatch):
+    config_file.add_to_json(me="53616c7465645f5fabcdef")
+    config_file.save_check_result("me", True, "Tester")
+
     def failing_get(*args, **kwargs):
         raise server_action.requests.ConnectionError("offline")
 
     monkeypatch.setattr(server_action.requests, "get", failing_get)
-    config_file.add_to_json(me="53616c7465645f5fabcdef")
-    result = CliRunner().invoke(cli.app, ["config", "list"])
-    assert result.exit_code == 0
-    assert result.output == "me = ********cdef (could not check (ConnectionError))\n"
+    result = CliRunner().invoke(cli.app, ["config", "check"])
+    assert result.exit_code == 1
+    assert config_file.get_check_result("me")["user"] == "Tester"
 
 
 def test_runner_multiple_names_and_input_file(
@@ -390,7 +455,7 @@ def test_runner_multiple_names_and_input_file(
     ]
 
     # unknown name or group fails before running anything
-    code, out = invoke("run", "2026-1-1", "2026-1")
+    code, out = invoke("run", "2026-1-1", "2030")
     assert code == 2
     assert out == ""
 
@@ -413,7 +478,7 @@ def test_submit_with_custom_input_is_never_submitted(capsys):
         return len(data)
 
     # any request would raise as network is disabled in tests
-    assert part_1("example") == {"_input": "7"}
+    assert answers(part_1("example")) == {"_input": "7"}
     assert capsys.readouterr().out == "_input:2020-1-1: 7\n"
     assert cache_file.last_submitted_answer_message(2020, 1, 1, "s", "7") == ""
 
@@ -580,7 +645,7 @@ def test_env_session_used_for_solve(monkeypatch):
     def part_1(data):
         return data
 
-    assert part_1() == {"_env": "input of env-secret"}
+    assert answers(part_1()) == {"_env": "input of env-secret"}
     assert cache_file.input_data_is_downloaded(2026, 1, "_env")
 
 
@@ -653,3 +718,467 @@ def test_cache_clear_nothing():
     result = CliRunner().invoke(cli.app, ["cache", "clear", "-y", "2015"])
     assert result.exit_code == 0
     assert result.output == "Nothing to clear\n"
+
+
+def test_puzzle_result_has_duration(monkeypatch):
+    times = iter([10.0, 10.25])
+    monkeypatch.setattr(puzzle.time, "perf_counter", lambda: next(times))
+
+    @solve(2026, 1, 1)
+    def part_1(data):
+        return 42
+
+    result = part_1("example")["_input"]
+    assert result == PuzzleResult(
+        session="_input", year=2026, day=1, part=1, answer="42", duration=0.25
+    )
+    assert str(result) == "42"
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [(0.0005, "500.0 µs"), (0.0124, "12.4 ms"), (1.254, "1.25 s")],
+)
+def test_format_duration(seconds, text):
+    from advent_of_code_py.runner import format_duration
+
+    assert format_duration(seconds) == text
+
+
+def test_runner_time_option(solutions_package, capsys, monkeypatch):
+    @advent_runner
+    def main_cli():
+        initializer = Initializer.from_package(solutions_package)
+        # manual function which does not return puzzle result has no time
+        initializer.add(custom=lambda data: "custom")
+        return initializer
+
+    # every solution takes 12.4 ms
+    times = iter([0.0, 0.0124] * 20)
+    monkeypatch.setattr(puzzle.time, "perf_counter", lambda: next(times))
+
+    def invoke(*args):
+        monkeypatch.setattr(sys, "argv", ["prog", *args])
+        with pytest.raises(SystemExit) as exit_info:
+            main_cli()
+        assert exit_info.value.code == 0
+        return capsys.readouterr().out.splitlines()
+
+    assert invoke("run", "2026-1-1", "custom", "--time") == [
+        "s:2026-1-1: 2026-1-1",
+        "s:2026-1-1 took 12.4 ms",
+    ]
+    lines = invoke("all", "-t")
+    assert lines[:4] == [
+        "s:2025-2-1: 2025-2-1",
+        "s:2025-2-1 took 12.4 ms",
+        "s:2025-2-2: 2025-2-2",
+        "s:2025-2-2 took 12.4 ms",
+    ]
+    assert len(lines) == 12
+    # without option no time is printed
+    assert invoke("run", "2026-1-1") == ["s:2026-1-1: 2026-1-1"]
+
+
+def test_runner_exit_code_on_wrong_answer(monkeypatch):
+    from advent_of_code_py.runner import create_app
+
+    config_file.add_to_json(s="secret")
+    cache_file.save_input_to_cache(2026, 1, "s", "input")
+    # puzzle page of unsolved puzzle so answers are submitted
+    monkeypatch.setattr(
+        server_action.requests, "get", lambda *a, **k: FakeResponse(200, "<p></p>")
+    )
+
+    def fake_post(url, data, **kwargs):
+        if data["answer"] == "good":
+            return FakeResponse(200, "That's the right answer!")
+        return FakeResponse(200, "That's not the right answer")
+
+    monkeypatch.setattr(server_action.requests, "post", fake_post)
+    # no cooldown between submissions in this test
+    monkeypatch.setattr(cache_file, "SUBMISSION_COOLDOWN_SECONDS", 0)
+
+    @submit(2026, 1, 1)
+    def good(data):
+        return "good"
+
+    @submit(2026, 1, 2)
+    def bad(data):
+        return "bad"
+
+    @solve(2026, 1, 2)
+    def only_solve(data):
+        return "bad"
+
+    initializer = Initializer()
+    initializer.add(good=good, bad=bad, only_solve=only_solve)
+    app = create_app(initializer)
+    runner = CliRunner()
+
+    result = runner.invoke(app, ["run", "good", "only_solve"])
+    assert result.exit_code == 0, result.output
+    result = runner.invoke(app, ["run", "bad", "good"])
+    # every function runs even after a wrong answer
+    assert result.exit_code == 1
+    assert "s:2026-1-2: bad ❌ That's not the right answer" in result.output
+    assert "s:2026-1-1: good ✓" in result.output
+    assert runner.invoke(app, ["all"]).exit_code == 1
+    # custom input is never submitted so it never fails
+    assert runner.invoke(app, ["run", "bad", "--input", "-"], input="x").exit_code == 0
+    assert good("x")["_input"].correct is None
+
+
+def test_status_json(monkeypatch):
+    import json
+
+    fake_server(monkeypatch)
+    config_file.add_to_json(me="secret")
+    result = CliRunner().invoke(cli.app, ["status", "-y", "2026", "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data == [
+        {
+            "session": "me",
+            "year": 2026,
+            "stars": 3,
+            "max_stars": 24,
+            "days": {"1": 2, "2": 1, "3": 0} | {str(day): None for day in range(4, 13)},
+        }
+    ]
+
+
+def test_config_list_and_check_json(monkeypatch):
+    import json
+
+    fake_server(monkeypatch)
+    config_file.add_to_json(good="secret", old="expired_value_9876")
+    result = CliRunner().invoke(cli.app, ["config", "check", "--json"])
+    # exit code still shows invalid session
+    assert result.exit_code == 1
+    assert json.loads(result.stdout) == [
+        {"name": "good", "valid": True, "user": "Tester", "error": None},
+        {"name": "old", "valid": False, "user": None, "error": "invalid or expired"},
+    ]
+    result = CliRunner().invoke(cli.app, ["config", "list", "--json"])
+    assert result.exit_code == 0
+    entries = json.loads(result.stdout)
+    assert [
+        {key: entry[key] for key in ("name", "value", "valid", "user", "error")}
+        for entry in entries
+    ] == [
+        {
+            "name": "good",
+            "value": "******",
+            "valid": True,
+            "user": "Tester",
+            "error": None,
+        },
+        {
+            "name": "old",
+            "value": "********9876",
+            "valid": False,
+            "user": None,
+            "error": "invalid or expired",
+        },
+    ]
+    assert all(isinstance(entry["checked_at"], float) for entry in entries)
+    assert "secret" not in result.stdout
+
+
+def test_runner_json(solutions_package, monkeypatch):
+    import json
+
+    from advent_of_code_py.runner import create_app
+
+    times = iter([0.0, 0.5] * 20)
+    monkeypatch.setattr(puzzle.time, "perf_counter", lambda: next(times))
+    app = create_app(Initializer.from_package(solutions_package))
+    runner = CliRunner()
+
+    result = runner.invoke(app, ["run", "2026-1-1", "2025-2-2", "--json"])
+    assert result.exit_code == 0, result.output
+    # stdout only has JSON, answer lines are printed to stderr
+    assert json.loads(result.stdout) == [
+        {
+            "alias": "2026-1-1",
+            "session": "s",
+            "year": 2026,
+            "day": 1,
+            "part": 1,
+            "answer": "2026-1-1",
+            "duration": 0.5,
+            "correct": None,
+            "message": None,
+        },
+        {
+            "alias": "2025-2-2",
+            "session": "s",
+            "year": 2025,
+            "day": 2,
+            "part": 2,
+            "answer": "2025-2-2",
+            "duration": 0.5,
+            "correct": None,
+            "message": None,
+        },
+    ]
+    assert "s:2026-1-1: 2026-1-1" in result.stderr
+    result = runner.invoke(app, ["all", "--json"])
+    assert len(json.loads(result.stdout)) == 6
+    result = runner.invoke(app, ["list", "--json"])
+    assert json.loads(result.stdout)[0] == {
+        "alias": "2025-2-1",
+        "function": f"{solutions_package}.year_2025.day02.part_1",
+        "status": "",
+    }
+
+
+def test_submission_history_keeps_every_attempt(monkeypatch):
+    times = iter([100.0, 200.0, 300.0])
+    monkeypatch.setattr(cache_file.time, "time", lambda: next(times))
+    cache_file.save_submitted_answer(2026, 1, 1, "s", "5", "Your answer is too low")
+    cache_file.save_submitted_answer(2026, 1, 1, "s", "9", "Your answer is too high")
+    assert cache_file.correct_answer(2026, 1, 1, "s") is None
+    cache_file.save_submitted_answer(2026, 1, 1, "s", "7", "Correct", correct=True)
+    assert cache_file.correct_answer(2026, 1, 1, "s") == "7"
+    assert cache_file.submissions(2026, 1, 1, "s") == [
+        {"answer": "5", "message": "Your answer is too low", "time": 100.0},
+        {"answer": "9", "message": "Your answer is too high", "time": 200.0},
+        {"answer": "7", "message": "Correct", "time": 300.0},
+    ]
+    assert cache_file.last_submitted_answer_message(2026, 1, 1, "s", "9") == (
+        "Your answer is too high"
+    )
+
+
+def test_known_correct_answer_answers_without_request():
+    cache_file.save_correct_answer(2026, 1, 1, "s", "7")
+    # network is disabled in tests so any request would fail
+    assert server_action.submit_output(2026, 1, 1, "s", "7") == (
+        server_action.CORRECT_ANSWER_MESSAGE
+    )
+    assert server_action.submit_output(2026, 1, 1, "s", "8") == (
+        "Already solved with a different answer 7"
+    )
+
+
+def test_get_retries_transient_errors(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(server_action.time, "sleep", sleeps.append)
+    responses = iter(
+        [
+            server_action.requests.ConnectionError("offline"),
+            FakeResponse(503, "busy"),
+            FakeResponse(200, "ok"),
+        ]
+    )
+
+    def flaky_get(*args, **kwargs):
+        response = next(responses)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    monkeypatch.setattr(server_action.requests, "get", flaky_get)
+    assert server_action._get("url", "secret").text == "ok"
+    assert sleeps == [1.0, 2.0]
+
+
+def test_get_does_not_retry_invalid_session_or_forever(monkeypatch):
+    calls = []
+
+    def get_500(*args, **kwargs):
+        calls.append(1)
+        return FakeResponse(500, "")
+
+    monkeypatch.setattr(server_action.requests, "get", get_500)
+    assert server_action._get("url", "secret").status_code == 500
+    assert len(calls) == 1
+
+    def always_offline(*args, **kwargs):
+        calls.append(1)
+        raise server_action.requests.ConnectionError("offline")
+
+    monkeypatch.setattr(server_action.requests, "get", always_offline)
+    with pytest.raises(server_action.requests.ConnectionError):
+        server_action._get("url", "secret")
+    assert len(calls) == 1 + server_action.RETRY_ATTEMPTS
+
+
+def _grouped_initializer():
+    @solve(2026, 1, 1, groups=["fast"])
+    def day1_part1(data):
+        return 1
+
+    @solve(2026, 1, 2)
+    def day1_part2(data):
+        return 2
+
+    @solve(2026, 10, 1, groups=["fast", "grid"])
+    def day10_part1(data):
+        return 3
+
+    @solve(2025, 2, 1)
+    def old(data):
+        return 4
+
+    initializer = Initializer()
+    for puzzle_function in (day1_part1, day1_part2, day10_part1, old):
+        initializer.add(
+            **{
+                f"{puzzle_function.year}-{puzzle_function.day}-{puzzle_function.part}": (
+                    puzzle_function
+                )
+            }
+        )
+    initializer.add(manual=lambda data: "manual")
+    return initializer
+
+
+def test_resolve_built_in_groups():
+    initializer = _grouped_initializer()
+    assert initializer.resolve("2026-1-1") == ["2026-1-1"]
+    assert initializer.resolve("2026") == ["2026-1-1", "2026-1-2", "2026-10-1"]
+    assert initializer.resolve("2026-1") == ["2026-1-1", "2026-1-2"]
+    assert initializer.resolve("manual") == ["manual"]
+    for unknown in ("2024", "2026-3", "@missing", "nothing"):
+        with pytest.raises(KeyError):
+            initializer.resolve(unknown)
+
+
+def test_resolve_custom_groups():
+    initializer = _grouped_initializer()
+    # from groups argument of decorator
+    assert initializer.resolve("@fast") == ["2026-1-1", "2026-10-1"]
+    # add_group can contain aliases, built-in groups and other custom groups
+    initializer.add_group("@slow", "2025", "manual")
+    initializer.add_group("everything", "@fast", "@slow", "2026-1")
+    assert initializer.resolve("@everything") == [
+        "2025-2-1",
+        "2026-1-1",
+        "2026-1-2",
+        "2026-10-1",
+        "manual",
+    ]
+    assert initializer.group_members() == {
+        "@everything": ["2025-2-1", "2026-1-1", "2026-1-2", "2026-10-1", "manual"],
+        "@fast": ["2026-1-1", "2026-10-1"],
+        "@grid": ["2026-10-1"],
+        "@slow": ["2025-2-1", "manual"],
+    }
+    initializer.add_group("loop", "@loop")
+    with pytest.raises(KeyError, match="contains itself"):
+        initializer.resolve("@loop")
+
+
+def test_resolve_many_keeps_order_without_duplicates():
+    initializer = _grouped_initializer()
+    assert initializer.resolve_many(["2026-10-1", "@fast", "2025"]) == [
+        "2026-10-1",
+        "2026-1-1",
+        "2025-2-1",
+    ]
+    with pytest.raises(KeyError):
+        initializer.resolve_many(["2026-1-1", "missing"])
+
+
+def test_runner_groups_and_list_status(solutions_package, capsys):
+    import json
+
+    from advent_of_code_py.runner import create_app
+
+    initializer = Initializer.from_package(solutions_package)
+    initializer.add_group("recent", "2026", "2025-10")
+    app = create_app(initializer)
+    runner = CliRunner()
+
+    result = runner.invoke(app, ["run", "2025-10"])
+    assert result.stdout.splitlines() == [
+        "s:2025-10-1: 2025-10-1",
+        "s:2025-10-2: 2025-10-2",
+    ]
+    result = runner.invoke(app, ["run", "@recent"])
+    assert result.exit_code == 0
+    assert len(result.stdout.splitlines()) == 4
+
+    result = runner.invoke(app, ["groups", "--json"])
+    groups = json.loads(result.stdout)
+    assert groups["@recent"] == ["2025-10-1", "2025-10-2", "2026-1-1", "2026-1-2"]
+    # year and day groups are created automatically
+    assert groups["2025"] == ["2025-2-1", "2025-2-2", "2025-10-1", "2025-10-2"]
+    assert groups["2026-1"] == ["2026-1-1", "2026-1-2"]
+    assert "2025-10-1, 2025-10-2" in runner.invoke(app, ["groups"]).stdout
+
+    # list status comes from cache without any request
+    cache_file.save_correct_answer(2026, 1, 1, "s", "2026-1-1")
+    result = runner.invoke(app, ["list", "2026"])
+    assert result.stdout.splitlines() == [
+        f"2026-1-1  ✓     -> {solutions_package}.year_2026.day01.part_1",
+        f"2026-1-2        -> {solutions_package}.year_2026.day01.part_2",
+    ]
+    result = runner.invoke(
+        app, ["list", "2026-1-1", "-s", "s", "-s", "other", "--json"]
+    )
+    assert json.loads(result.stdout)[0]["status"] == "1/2"
+    assert runner.invoke(app, ["list", "@missing"]).exit_code == 2
+
+
+def test_runner_no_submit_and_session(monkeypatch):
+    from advent_of_code_py.runner import create_app
+
+    config_file.add_to_json(s="secret")
+    for session in ("s", "other"):
+        cache_file.save_input_to_cache(2026, 1, session, f"input of {session}")
+
+    @submit(2026, 1, 1)
+    def part_1(data):
+        return data
+
+    initializer = Initializer()
+    initializer.add(p1=part_1)
+    app = create_app(initializer)
+    # network is disabled in tests so submitting would fail
+    result = CliRunner().invoke(app, ["run", "p1", "--no-submit"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "s:2026-1-1: input of s\n"
+    result = CliRunner().invoke(app, ["all", "--no-submit", "-s", "other"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "other:2026-1-1: input of other\n"
+
+
+def test_reporter_and_run_options():
+    from advent_of_code_py import format_result, run_options, set_reporter
+
+    received = []
+
+    @submit(2026, 1, 1, sessions=["s"])
+    def part_1(data):
+        return 42
+
+    cache_file.save_input_to_cache(2026, 1, "s", "input")
+    previous = set_reporter(received.append)
+    try:
+        # submit disabled so no request is made
+        with run_options(submit=False):
+            results = part_1()
+    finally:
+        set_reporter(previous)
+    assert received == [results["s"]]
+    assert results["s"].correct is None
+    assert format_result(results["s"]) == "s:2026-1-1: 42"
+    assert (
+        format_result(
+            PuzzleResult(
+                session="s",
+                year=2026,
+                day=1,
+                part=1,
+                answer="42",
+                duration=0.1,
+                correct=False,
+                message="Your answer is too low",
+            )
+        )
+        == "s:2026-1-1: 42 ❌ Your answer is too low"
+    )

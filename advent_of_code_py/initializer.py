@@ -17,6 +17,10 @@ from .puzzle import _Puzzle
 
 # separator between year, day and part of alias
 ALIAS_SEPARATOR = "-"
+# prefix of custom group name so it never clashes with an alias
+GROUP_PREFIX = "@"
+# built-in group of every function of a year (2026) or day (2026-1)
+BUILT_IN_GROUP_PATTERN = re.compile(r"^(\d{4})(?:-(\d{1,2}))?$")
 
 
 def puzzle_alias(puzzle: _Puzzle) -> str:
@@ -46,6 +50,8 @@ class Initializer:
         # every function takes puzzle input as optional argument. Functions decorated
         # with solve or submit use puzzle input of session when input is None
         self.function_list: dict[str, Callable[[str | None], Any]] = {}
+        # custom groups added with add_group, name is stored without GROUP_PREFIX
+        self.groups: dict[str, list[str]] = {}
 
     @classmethod
     def from_package(cls, package: str | ModuleType) -> Initializer:
@@ -73,13 +79,100 @@ class Initializer:
             if existing is not None and existing is not puzzle:
                 raise ValueError(
                     f"Multiple functions found for {alias!r}: "
-                    f"{_qualified_name(existing)} and {_qualified_name(puzzle)}"
+                    f"{qualified_name(existing)} and {qualified_name(puzzle)}"
                 )
             self.function_list[alias] = puzzle
 
     def extend(self, another_initializer: Initializer):
         """Extends initializer with addition of another initializer to it"""
         self.function_list.update(another_initializer.get_function_list())
+        for group, members in another_initializer.groups.items():
+            self.groups.setdefault(group, []).extend(members)
+
+    def add_group(self, name: str, *members: str):
+        """
+        Add members to a custom group. Member can be an alias, built-in group (2026
+        or 2026-1) or another custom group (@name). Members are checked when group
+        is resolved so group can be added before its functions
+        """
+        self.groups.setdefault(name.removeprefix(GROUP_PREFIX), []).extend(members)
+
+    def resolve(self, name: str) -> list[str]:
+        """
+        Return aliases of a name in natural sorted order. Name can be an alias,
+        built-in group of a year (2026) or day (2026-1), or custom group (@name)
+        defined with add_group or groups argument of solve and submit decorator.
+        Raise KeyError if name does not match anything
+        """
+        return self._resolve(name, ())
+
+    def resolve_many(self, names: list[str]) -> list[str]:
+        """
+        Return aliases of names in order of names without duplicates. Every name is
+        resolved before returning so unknown name raises KeyError early
+        """
+        aliases: dict[str, None] = {}
+        for name in names:
+            aliases.update(dict.fromkeys(self.resolve(name)))
+        return list(aliases)
+
+    def built_in_groups(self) -> dict[str, list[str]]:
+        """
+        Return groups which are created automatically for every year (2026) and day
+        (2026-1) of functions decorated with solve or submit, with their aliases
+        """
+        names = set()
+        for function in self.function_list.values():
+            if isinstance(function, _Puzzle):
+                names.add(str(function.year))
+                names.add(f"{function.year}{ALIAS_SEPARATOR}{function.day}")
+        return {
+            name: self.resolve(name) for name in sorted(names, key=_natural_sort_key)
+        }
+
+    def group_members(self) -> dict[str, list[str]]:
+        """Return every custom group (with GROUP_PREFIX) and its resolved aliases"""
+        names = set(self.groups)
+        for function in self.function_list.values():
+            if isinstance(function, _Puzzle):
+                names.update(function.groups)
+        return {
+            f"{GROUP_PREFIX}{name}": self.resolve(f"{GROUP_PREFIX}{name}")
+            for name in sorted(names)
+        }
+
+    def _resolve(self, name: str, parents: tuple[str, ...]) -> list[str]:
+        if name in self.function_list:
+            return [name]
+        if name.startswith(GROUP_PREFIX):
+            aliases = self._resolve_custom_group(name, parents)
+        elif match := BUILT_IN_GROUP_PATTERN.match(name):
+            year, day = int(match[1]), match[2] and int(match[2])
+            aliases = [
+                alias
+                for alias, function in self.function_list.items()
+                if isinstance(function, _Puzzle)
+                and function.year == year
+                and (day is None or function.day == day)
+            ]
+        else:
+            aliases = []
+        if not aliases:
+            raise KeyError(f"No function, group or year/day matches {name!r}")
+        return sorted(aliases, key=_natural_sort_key)
+
+    def _resolve_custom_group(self, name: str, parents: tuple[str, ...]) -> list[str]:
+        if name in parents:
+            raise KeyError(f"Group {name!r} contains itself")
+        group = name.removeprefix(GROUP_PREFIX)
+        aliases = {
+            alias
+            for alias, function in self.function_list.items()
+            if isinstance(function, _Puzzle) and group in function.groups
+        }
+        for member in self.groups.get(group, []):
+            aliases.update(self._resolve(member, (*parents, name)))
+        return list(aliases)
 
     def run(self, function_alias: str, data: str | None = None):
         """
@@ -103,14 +196,14 @@ class Initializer:
     def list_functions(self):
         """List all of the function and its alias"""
         for alias in self.sorted_aliases():
-            print(f"{alias:10} -> {_qualified_name(self.function_list[alias])}")
+            print(f"{alias:10} -> {qualified_name(self.function_list[alias])}")
 
     def get_function_list(self):
         """Return all function_list which contain function_alias and function"""
         return self.function_list
 
 
-def _qualified_name(value: Callable[..., Any]) -> str:
+def qualified_name(value: Callable[..., Any]) -> str:
     function = getattr(value, "get_function", lambda: value)()
     module = inspect.getmodule(function)
     module_name = module.__name__ if module else "<unknown>"
