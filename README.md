@@ -42,9 +42,10 @@ advent-of-code-py config add <session-name> <session-value>
 ```
 
 You can add multiple sessions. The config file is created only readable by your user as it contains secrets.
+Session names starting with `_` are reserved.
 
 ```bash
-advent-of-code-py config list            # list all sessions
+advent-of-code-py config list            # list all sessions, values are masked e.g. ********de28
 advent-of-code-py config remove <name>   # remove a session
 ```
 
@@ -101,6 +102,9 @@ You can also pass input directly, e.g. for the puzzle's example input:
 puzzle_2018_3_2("example input")
 ```
 
+Custom input runs once and its answer is only printed, labelled as `_input`. It is never submitted, even for a
+function decorated with `submit`.
+
 The call returns a dictionary of session name to answer. If the function returns `None` nothing is printed or
 submitted for that session.
 
@@ -109,12 +113,34 @@ submitted for that session.
 Use the `Initializer` and `advent_runner` to create a CLI for your solutions, so you can run them without
 modifying python files every time.
 
+`Initializer.from_package` imports a package with all of its sub packages and registers every function decorated with
+`solve` or `submit` as `<year>-<day>-<part>`:
+
+```python
+@advent_of_code_py.advent_runner
+def main_cli():
+    return advent_of_code_py.Initializer.from_package("my_package")
+```
+
+For example with a package like
+
+```
+my_package/
+    cli.py
+    year_2026/
+        day01.py   # part_1 decorated with solve(2026, 1, 1), part_2 with solve(2026, 1, 2)
+```
+
+new solution files are picked up automatically. Two functions for same year, day and part raise an error.
+
+Functions can also be registered manually with an alias. Both ways can be combined:
+
 ```python
 @advent_of_code_py.advent_runner
 def main_cli():
     initializer = advent_of_code_py.Initializer()
-    initializer.add(p_3_1=puzzle_2018_3_1, p_3_2=puzzle_2018_3_2)
-    # add other functions ...
+    initializer.add_package("my_package")
+    initializer.add(p_3_1=puzzle_2018_3_1)
     return initializer
 ```
 
@@ -128,9 +154,11 @@ aoc = "my_package.cli:main_cli"
 Then:
 
 ```bash
-aoc list        # list all functions and their alias
-aoc run p_3_1   # run a function by alias
-aoc all         # run all functions
+aoc list                                 # list all functions and their alias
+aoc run 2026-1-1                         # run 2026 day 1 part 1
+aoc run 2026-1-1 2026-1-2                # run multiple functions
+aoc run 2026-1-1 --input example.txt     # run with custom input, answer is never submitted
+aoc all                                  # run all functions
 ```
 
 ## Development

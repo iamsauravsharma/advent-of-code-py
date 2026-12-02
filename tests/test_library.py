@@ -81,7 +81,8 @@ def test_solve_uses_input_of_each_session(monkeypatch):
         return data.upper()
 
     assert part_1() == {"a": "INPUT A", "b": "INPUT B"}
-    assert part_1("custom") == {"a": "CUSTOM", "b": "CUSTOM"}
+    # custom input runs once and is labelled as custom input
+    assert part_1("custom") == {"_input": "CUSTOM"}
     assert part_1.__name__ == "part_1"
 
 
@@ -98,23 +99,24 @@ def test_submit_skips_none_and_reports_result(monkeypatch, capsys):
     monkeypatch.setattr(
         server_action.requests, "get", lambda *a, **k: FakeResponse(200, "<p></p>")
     )
+    cache_file.save_input_to_cache(2020, 1, "s", "x")
 
     @submit(2020, 1, 1)
     def nothing(data):
         return None
 
-    assert nothing("x") == {}
+    assert nothing() == {}
     assert posted == []
 
     @submit(2020, 1, 1)
     def answer(data):
         return 42
 
-    assert answer("x") == {"s": "42"}
+    assert answer() == {"s": "42"}
     assert posted == [{"level": 1, "answer": "42"}]
     assert "✓" in capsys.readouterr().out
     # resubmitting same answer is served from cache
-    answer("x")
+    answer()
     assert len(posted) == 1
 
 
@@ -135,7 +137,7 @@ def test_runner(decorator, capsys, monkeypatch):
     @decorator
     def main_cli():
         initializer = Initializer()
-        initializer.add(p1=lambda: part_1("x"), raw=part_1)
+        initializer.add(p1=part_1, raw=part_1)
         return initializer
 
     monkeypatch.setattr(sys, "argv", ["prog", "list"])
@@ -173,8 +175,11 @@ def test_solve_custom_input_without_session():
     def part_2(data):
         return 1
 
+    # custom input is never submitted so it does not need a session. Any request
+    # would fail as network is disabled in tests
+    assert part_2("abc") == {"_input": "1"}
     with pytest.raises(config_file.SessionNotFoundError):
-        part_2("abc")
+        part_2()
 
 
 def test_reserved_session_name():
@@ -209,11 +214,13 @@ def test_submit_already_solved_part_is_not_submitted(
         server_action.requests, "get", lambda *a, **k: FakeResponse(200, SOLVED_PAGE)
     )
 
+    cache_file.save_input_to_cache(2020, 1, "s", "x")
+
     @submit(2020, 1, part)
     def solution(data):
         return answer
 
-    solution("x")
+    solution()
     # result is cached so next run does not need any request
     assert (
         cache_file.last_submitted_answer_message(2020, 1, part, "s", str(answer))
@@ -240,3 +247,156 @@ def test_submission_message_can_contain_any_character():
     message = "line: one\nline: two"
     cache_file.save_submitted_answer(2020, 1, 1, "s", "42", message)
     assert cache_file.last_submitted_answer_message(2020, 1, 1, "s", "42") == message
+
+
+def _write_package(root, name, files):
+    for relative_path, content in files.items():
+        path = root / name / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
+SOLUTION_FILE = """
+from advent_of_code_py import solve
+
+
+@solve({year}, {day}, 1, session_list=["s"])
+def part_1(data):
+    return "{year}-{day}-1"
+
+
+@solve({year}, {day}, 2, session_list=["s"])
+def part_2(data):
+    return "{year}-{day}-2"
+"""
+
+
+@pytest.fixture
+def solutions_package(tmp_path, monkeypatch, request):
+    name = f"solutions_{request.node.name}".replace("[", "_").replace("]", "_")
+    files = {"__init__.py": ""}
+    for year, days in {2025: (2, 10), 2026: (1,)}.items():
+        files[f"year_{year}/__init__.py"] = ""
+        for day in days:
+            files[f"year_{year}/day{day:02}.py"] = SOLUTION_FILE.format(
+                year=year, day=day
+            )
+    _write_package(tmp_path, name, files)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    # inputs are cached so running solution does not need any request
+    config_file.add_to_json(s="secret")
+    for year, days in {2025: (2, 10), 2026: (1,)}.items():
+        for day in days:
+            cache_file.save_input_to_cache(year, day, "s", "input")
+    return name
+
+
+def test_from_package_discovers_and_sorts(solutions_package, capsys):
+    initializer = Initializer.from_package(solutions_package)
+    assert initializer.sorted_aliases() == [
+        "2025-2-1",
+        "2025-2-2",
+        "2025-10-1",
+        "2025-10-2",
+        "2026-1-1",
+        "2026-1-2",
+    ]
+    initializer.list_functions()
+    assert f"{solutions_package}.year_2025.day10.part_1" in capsys.readouterr().out
+
+
+def test_run_by_alias(solutions_package):
+    initializer = Initializer.from_package(solutions_package)
+    assert initializer.run("2026-1-1") == {"s": "2026-1-1"}
+    # group of aliases is not supported
+    with pytest.raises(KeyError):
+        initializer.run("2026-1")
+
+
+def test_add_package_keeps_manual_aliases(solutions_package):
+    initializer = Initializer()
+    initializer.add(custom=lambda data: "custom")
+    initializer.add_package(solutions_package)
+    # adding same package again does not raise for same functions
+    initializer.add_package(solutions_package)
+    assert initializer.run("custom") == "custom"
+    assert len(initializer.get_function_list()) == 7
+
+
+def test_add_package_duplicate_alias(tmp_path, monkeypatch):
+    _write_package(
+        tmp_path,
+        "duplicate_solutions",
+        {
+            "__init__.py": "",
+            "first.py": SOLUTION_FILE.format(year=2026, day=1),
+            "second.py": SOLUTION_FILE.format(year=2026, day=1),
+        },
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with pytest.raises(ValueError, match="Multiple functions found for '2026-1-1'"):
+        Initializer.from_package("duplicate_solutions")
+
+
+def test_config_list_masks_session_value():
+    secret = "53616c7465645f5fabcdef"
+    config_file.add_to_json(me=secret)
+    result = CliRunner().invoke(cli.main, ["config", "list"])
+    assert result.exit_code == 0
+    assert secret not in result.output
+    assert "me = ********cdef" in result.output
+
+
+def test_runner_multiple_names_and_input_file(
+    solutions_package, capsys, monkeypatch, tmp_path
+):
+    @advent_runner
+    def main_cli():
+        return Initializer.from_package(solutions_package)
+
+    def invoke(*args):
+        monkeypatch.setattr(sys, "argv", ["prog", *args])
+        with pytest.raises(SystemExit) as exit_info:
+            main_cli()
+        return exit_info.value.code, capsys.readouterr().out
+
+    code, out = invoke("run", "2026-1-1", "2025-2-2")
+    assert code == 0
+    assert out.splitlines() == ["s:2026-1-1: 2026-1-1", "s:2025-2-2: 2025-2-2"]
+
+    example = tmp_path / "example.txt"
+    example.write_text("example")
+    code, out = invoke("run", "2026-1-1", "2026-1-2", "--input", str(example))
+    assert code == 0
+    assert out.splitlines() == [
+        "_input:2026-1-1: 2026-1-1",
+        "_input:2026-1-2: 2026-1-2",
+    ]
+
+    # unknown name or group fails before running anything
+    code, out = invoke("run", "2026-1-1", "2026-1")
+    assert code == 2
+    assert out == ""
+
+
+def test_run_passes_custom_input():
+    received = []
+    initializer = Initializer()
+    initializer.add(with_input=received.append)
+    initializer.run("with_input")
+    initializer.run("with_input", "data")
+    # None means puzzle input of session is used by solve and submit functions
+    assert received == [None, "data"]
+
+
+def test_submit_with_custom_input_is_never_submitted(capsys):
+    config_file.add_to_json(s="secret")
+
+    @submit(2020, 1, 1)
+    def part_1(data):
+        return len(data)
+
+    # any request would raise as network is disabled in tests
+    assert part_1("example") == {"_input": "7"}
+    assert capsys.readouterr().out == "_input:2020-1-1: 7\n"
+    assert cache_file.last_submitted_answer_message(2020, 1, 1, "s", "7") == ""

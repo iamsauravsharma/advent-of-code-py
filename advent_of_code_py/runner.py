@@ -24,15 +24,27 @@ def advent_runner(func=None):
             pass
 
         @main.command(
-            "run", help="run a certain function by name present in Initializer"
+            "run",
+            help="run functions by alias. Multiple aliases can be passed",
         )
-        @click.argument("name")
-        def run_function(name):
-            if name not in initializer_defined.get_function_list():
-                raise click.BadParameter(
-                    f"no function with alias {name!r}", param_hint="NAME"
-                )
-            initializer_defined.run(name)
+        @click.argument("names", metavar="NAME...", nargs=-1, required=True)
+        @click.option(
+            "--input",
+            "-i",
+            "input_file",
+            type=click.File(),
+            help="Run with input from a file (use - for stdin) instead of puzzle input",
+        )
+        def run_function(names, input_file):
+            for name in names:
+                if name not in initializer_defined.get_function_list():
+                    raise click.BadParameter(
+                        f"no function with alias {name!r}",
+                        param_hint="NAME",
+                    )
+            data = input_file.read() if input_file else None
+            for name in names:
+                initializer_defined.run(name, data)
 
         @main.command("all", help="run all function defined in a Initializer class")
         def run_all_function():
