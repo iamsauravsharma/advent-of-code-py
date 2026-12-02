@@ -4,7 +4,7 @@ import stat
 import sys
 
 import pytest
-from click.testing import CliRunner
+from typer.testing import CliRunner
 
 from advent_of_code_py import (
     Initializer,
@@ -27,7 +27,7 @@ class FakeResponse:
 
 
 def test_config_add_on_fresh_install_is_private():
-    result = CliRunner().invoke(cli.main, ["config", "add", "me", "secret"])
+    result = CliRunner().invoke(cli.app, ["config", "add", "me", "secret"])
     assert result.exit_code == 0, result.output
     assert config_file.get_session_value("me") == "secret"
     assert config_file.get_all_session() == ["me"]
@@ -184,7 +184,7 @@ def test_solve_custom_input_without_session():
 
 
 def test_reserved_session_name():
-    result = CliRunner().invoke(cli.main, ["config", "add", "_input", "secret"])
+    result = CliRunner().invoke(cli.app, ["config", "add", "_input", "secret"])
     assert result.exit_code == 2
     assert "reserved" in result.output
     with pytest.raises(config_file.ReservedSessionNameError):
@@ -343,7 +343,7 @@ def test_config_list_masks_value_and_shows_user(monkeypatch):
     secret = "53616c7465645f5fabcdef"
     fake_server(monkeypatch, valid_sessions=(secret,))
     config_file.add_to_json(me=secret, longer="expired_value_9876")
-    result = CliRunner().invoke(cli.main, ["config", "list"])
+    result = CliRunner().invoke(cli.app, ["config", "list"])
     assert result.exit_code == 0
     assert secret not in result.output
     assert result.output.splitlines() == [
@@ -358,7 +358,7 @@ def test_config_list_offline(monkeypatch):
 
     monkeypatch.setattr(server_action.requests, "get", failing_get)
     config_file.add_to_json(me="53616c7465645f5fabcdef")
-    result = CliRunner().invoke(cli.main, ["config", "list"])
+    result = CliRunner().invoke(cli.app, ["config", "list"])
     assert result.exit_code == 0
     assert result.output == "me = ********cdef (could not check (ConnectionError))\n"
 
@@ -451,7 +451,7 @@ def test_year_stars_and_logged_in_user(monkeypatch):
 def test_status_command(monkeypatch):
     fake_server(monkeypatch)
     config_file.add_to_json(me="secret")
-    result = CliRunner().invoke(cli.main, ["status", "-y", "2026"])
+    result = CliRunner().invoke(cli.app, ["status", "-y", "2026"])
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
     assert lines[0] == "me 2026: 3/24 stars"
@@ -466,11 +466,11 @@ def test_status_command(monkeypatch):
 
 def test_status_command_errors(monkeypatch):
     fake_server(monkeypatch)
-    result = CliRunner().invoke(cli.main, ["status"])
+    result = CliRunner().invoke(cli.app, ["status"])
     assert result.exit_code == 1
     assert "No session configured" in result.output
     config_file.add_to_json(me="expired")
-    result = CliRunner().invoke(cli.main, ["status", "-y", "2026"])
+    result = CliRunner().invoke(cli.app, ["status", "-y", "2026"])
     assert result.exit_code == 1
     assert "Failed to fetch status of 2026" in result.output
 
@@ -478,16 +478,16 @@ def test_status_command_errors(monkeypatch):
 def test_config_check(monkeypatch):
     fake_server(monkeypatch)
     config_file.add_to_json(good="secret", old="expired")
-    result = CliRunner().invoke(cli.main, ["config", "check", "good"])
+    result = CliRunner().invoke(cli.app, ["config", "check", "good"])
     assert result.exit_code == 0
     assert result.output == "good: valid (logged in as Tester)\n"
-    result = CliRunner().invoke(cli.main, ["config", "check"])
+    result = CliRunner().invoke(cli.app, ["config", "check"])
     assert result.exit_code == 1
     assert result.output.splitlines() == [
         "good: valid (logged in as Tester)",
         "old: invalid or expired",
     ]
-    result = CliRunner().invoke(cli.main, ["config", "check", "missing"])
+    result = CliRunner().invoke(cli.app, ["config", "check", "missing"])
     assert result.exit_code == 2
 
 
@@ -497,7 +497,7 @@ def test_config_check_network_error(monkeypatch):
 
     monkeypatch.setattr(server_action.requests, "get", failing_get)
     config_file.add_to_json(good="secret")
-    result = CliRunner().invoke(cli.main, ["config", "check"])
+    result = CliRunner().invoke(cli.app, ["config", "check"])
     assert result.exit_code == 1
     assert result.output == "good: could not check (ConnectionError)\n"
 
@@ -505,7 +505,7 @@ def test_config_check_network_error(monkeypatch):
 def test_config_rename_moves_cache():
     config_file.add_to_json(old="secret", other="value")
     cache_file.save_input_to_cache(2026, 1, "old", "input")
-    result = CliRunner().invoke(cli.main, ["config", "rename", "old", "new"])
+    result = CliRunner().invoke(cli.app, ["config", "rename", "old", "new"])
     assert result.exit_code == 0, result.output
     # config is saved with sorted keys
     assert config_file.get_all_session() == ["new", "other"]
@@ -524,7 +524,7 @@ def test_config_rename_moves_cache():
 )
 def test_config_rename_invalid(args, hint):
     config_file.add_to_json(old="secret", other="value")
-    result = CliRunner().invoke(cli.main, ["config", "rename", *args])
+    result = CliRunner().invoke(cli.app, ["config", "rename", *args])
     assert result.exit_code == 2
     assert hint in result.output
     assert config_file.get_all_session() == ["old", "other"]
@@ -534,7 +534,7 @@ def test_config_rename_cache_conflict():
     config_file.add_to_json(old="secret")
     cache_file.save_input_to_cache(2026, 1, "old", "old input")
     cache_file.save_input_to_cache(2026, 1, "new", "leftover input")
-    result = CliRunner().invoke(cli.main, ["config", "rename", "old", "new"])
+    result = CliRunner().invoke(cli.app, ["config", "rename", "old", "new"])
     assert result.exit_code == 1
     assert "already exists" in result.output
     # nothing changed
@@ -585,13 +585,13 @@ def test_env_session_used_for_solve(monkeypatch):
 
 
 def test_no_session_message_mentions_env(capsys):
-    result = CliRunner().invoke(cli.main, ["status"])
+    result = CliRunner().invoke(cli.app, ["status"])
     assert result.exit_code == 1
     assert "AOC_SESSION" in result.output
 
 
 def test_cache_path():
-    result = CliRunner().invoke(cli.main, ["cache", "path"])
+    result = CliRunner().invoke(cli.app, ["cache", "path"])
     assert result.exit_code == 0
     assert result.output.strip() == str(cache_file.cache_root())
 
@@ -611,7 +611,7 @@ def _fill_cache():
 def test_cache_clear_with_filters():
     _fill_cache()
     result = CliRunner().invoke(
-        cli.main, ["cache", "clear", "-y", "2026", "-s", "a", "--yes"]
+        cli.app, ["cache", "clear", "-y", "2026", "-s", "a", "--yes"]
     )
     assert result.exit_code == 0, result.output
     assert result.output.splitlines() == [
@@ -630,7 +630,7 @@ def test_cache_clear_with_filters():
 
 def test_cache_clear_all_removes_session_folders():
     _fill_cache()
-    result = CliRunner().invoke(cli.main, ["cache", "clear", "--yes"])
+    result = CliRunner().invoke(cli.app, ["cache", "clear", "--yes"])
     assert result.exit_code == 0
     assert result.output.splitlines()[-1] == "Cleared cache of 5 day(s)"
     assert list(cache_file.cache_root().iterdir()) == []
@@ -638,11 +638,11 @@ def test_cache_clear_all_removes_session_folders():
 
 def test_cache_clear_asks_confirmation():
     _fill_cache()
-    result = CliRunner().invoke(cli.main, ["cache", "clear", "-d", "1"], input="n\n")
+    result = CliRunner().invoke(cli.app, ["cache", "clear", "-d", "1"], input="n\n")
     assert result.exit_code == 1
     assert "Aborted" in result.output
     assert cache_file.input_data_is_downloaded(2026, 1, "a")
-    result = CliRunner().invoke(cli.main, ["cache", "clear", "-d", "1"], input="y\n")
+    result = CliRunner().invoke(cli.app, ["cache", "clear", "-d", "1"], input="y\n")
     assert result.exit_code == 0
     assert not cache_file.input_data_is_downloaded(2026, 1, "a")
     assert not cache_file.input_data_is_downloaded(2025, 1, "a")
@@ -650,6 +650,6 @@ def test_cache_clear_asks_confirmation():
 
 
 def test_cache_clear_nothing():
-    result = CliRunner().invoke(cli.main, ["cache", "clear", "-y", "2015"])
+    result = CliRunner().invoke(cli.app, ["cache", "clear", "-y", "2015"])
     assert result.exit_code == 0
     assert result.output == "Nothing to clear\n"

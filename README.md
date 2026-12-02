@@ -2,6 +2,14 @@
 
 [Advent of Code][advent_of_code_link] helper CLI and library for python projects.
 
+> [!NOTE]
+> This is an unofficial, community project. It is not affiliated with, endorsed by or supported by Advent of Code
+> or its creator Eric Wastl. "Advent of Code" is used only to describe what this tool works with.
+>
+> Please use it respectfully: inputs and submission results are cached locally so they are requested only once,
+> submissions are rate limited, and every request identifies this tool in its User-Agent. As asked in the
+> [Advent of Code FAQ][advent_of_code_about_link], do not include puzzle text or your inputs in a public repository.
+
 **Status & Info:**
 
 |                    License                     |            Project Version             |
@@ -30,6 +38,8 @@ uv tool install advent-of-code-py
 pip install advent-of-code-py
 ```
 
+This installs the `aocpy` command and the `advent_of_code_py` library.
+
 ## Usage
 
 ### Session configuration
@@ -38,17 +48,17 @@ advent-of-code-py needs your session cookie. You can get it from your browser's 
 to the Advent of Code website. Add it to the config with a name of your choice:
 
 ```bash
-advent-of-code-py config add <session-name> <session-value>
+aocpy config add <session-name> <session-value>
 ```
 
 You can add multiple sessions. The config file is created only readable by your user as it contains secrets.
 Session names starting with `_` are reserved.
 
 ```bash
-advent-of-code-py config list                # list sessions with masked value and user, e.g. default = ********de28 (name)
-advent-of-code-py config check [<name>...]   # check session is valid, e.g. "default: valid (logged in as ...)"
-advent-of-code-py config rename <old> <new>  # rename a session and move its cache folder
-advent-of-code-py config remove <name>       # remove a session
+aocpy config list                # list sessions with masked value and user, e.g. default = ********de28 (name)
+aocpy config check [<name>...]   # check session is valid, e.g. "default: valid (logged in as ...)"
+aocpy config rename <old> <new>  # rename a session and move its cache folder
+aocpy config remove <name>       # remove a session
 ```
 
 Session cookies expire after some time. `config check` checks all sessions by default and exits with code 1 if any
@@ -58,27 +68,27 @@ Instead of config you can set `AOC_SESSION` environment variable (useful for CI 
 session `_env` when config does not have any session, and can always be selected with `-s _env`:
 
 ```bash
-AOC_SESSION=<session-value> advent-of-code-py download
+AOC_SESSION=<session-value> aocpy download
 ```
 
 ### CLI
 
 ```bash
 # download input of latest unlocked puzzle for all sessions
-advent-of-code-py download
+aocpy download
 
 # download specific years, days and sessions (options can be repeated)
-advent-of-code-py download -y 2024 -d 1 -d 2 -s <session-name>
+aocpy download -y 2024 -d 1 -d 2 -s <session-name>
 
 # print location of cache folder
-advent-of-code-py cache path
+aocpy cache path
 
 # delete cached input and submission history (defaults to everything in cache folder)
 # lists what will be deleted and asks for confirmation, use --yes to skip it
-advent-of-code-py cache clear -y 2024 -d 1 -s <session-name>
+aocpy cache clear -y 2024 -d 1 -s <session-name>
 
 # show stars of every day (defaults to latest year and all sessions)
-advent-of-code-py status -y 2026 -s <session-name>
+aocpy status -y 2026 -s <session-name>
 ```
 
 `status` output looks like:
@@ -203,6 +213,7 @@ uv run nox   # run checks against all supported Python versions
 ```
 
 [advent_of_code_link]: https://adventofcode.com
+[advent_of_code_about_link]: https://adventofcode.com/about
 [uv_link]: https://docs.astral.sh/uv/
 [license_badge]: https://img.shields.io/github/license/iamsauravsharma/advent-of-code-py.svg?style=for-the-badge
 [license_link]: LICENSE

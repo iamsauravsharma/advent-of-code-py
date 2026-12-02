@@ -1,8 +1,58 @@
 """Advent of code runner for creating CLI for solution for easy execution"""
 
-import functools
+from __future__ import annotations
 
-import click
+import functools
+from typing import TYPE_CHECKING, Annotated
+
+import typer
+
+if TYPE_CHECKING:
+    from .initializer import Initializer
+
+
+def create_app(initializer: Initializer) -> typer.Typer:
+    """Create CLI app with run, all and list command for functions of initializer"""
+    app = typer.Typer(
+        help="CLI tool created from a provided Initializer Object",
+        no_args_is_help=True,
+    )
+
+    @app.command("run", help="Run functions by alias. Multiple aliases can be passed")
+    def run_function(
+        names: Annotated[
+            list[str], typer.Argument(metavar="NAME", help="Aliases to run")
+        ],
+        input_file: Annotated[
+            typer.FileText | None,
+            typer.Option(
+                "--input",
+                "-i",
+                help=(
+                    "Run with input from a file (use - for stdin) instead of puzzle "
+                    "input. Answer is never submitted"
+                ),
+            ),
+        ] = None,
+    ):
+        for name in names:
+            if name not in initializer.get_function_list():
+                raise typer.BadParameter(
+                    f"no function with alias {name!r}", param_hint="NAME"
+                )
+        data = input_file.read() if input_file else None
+        for name in names:
+            initializer.run(name, data)
+
+    @app.command("all", help="Run all function defined in a Initializer class")
+    def run_all_function():
+        initializer.run_all()
+
+    @app.command("list", help="List all of the available function")
+    def list_functions():
+        initializer.list_functions()
+
+    return app
 
 
 def advent_runner(func=None):
@@ -17,43 +67,6 @@ def advent_runner(func=None):
 
     @functools.wraps(func)
     def create_command():
-        initializer_defined = func()
-
-        @click.group(help="CLI tool created from a provided Initializer Object")
-        def main():
-            pass
-
-        @main.command(
-            "run",
-            help="run functions by alias. Multiple aliases can be passed",
-        )
-        @click.argument("names", metavar="NAME...", nargs=-1, required=True)
-        @click.option(
-            "--input",
-            "-i",
-            "input_file",
-            type=click.File(),
-            help="Run with input from a file (use - for stdin) instead of puzzle input",
-        )
-        def run_function(names, input_file):
-            for name in names:
-                if name not in initializer_defined.get_function_list():
-                    raise click.BadParameter(
-                        f"no function with alias {name!r}",
-                        param_hint="NAME",
-                    )
-            data = input_file.read() if input_file else None
-            for name in names:
-                initializer_defined.run(name, data)
-
-        @main.command("all", help="run all function defined in a Initializer class")
-        def run_all_function():
-            initializer_defined.run_all()
-
-        @main.command("list", help="list all of the available function")
-        def list_functions():
-            initializer_defined.list_functions()
-
-        return main()
+        return create_app(func())()
 
     return create_command

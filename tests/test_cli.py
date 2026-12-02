@@ -1,15 +1,15 @@
-from click.testing import CliRunner
+from typer.testing import CliRunner
 
 from advent_of_code_py import cli
 
 
-def test_click_main():
+def test_cli_main():
     runner = CliRunner()
-    result = runner.invoke(cli.main, ["--help"])
+    result = runner.invoke(cli.app, ["--help"])
     assert result.exit_code == 0
 
 
-def test_click_config():
+def test_cli_config():
     runner = CliRunner()
-    result = runner.invoke(cli.config, ["--help"])
+    result = runner.invoke(cli.config.app, ["--help"])
     assert result.exit_code == 0

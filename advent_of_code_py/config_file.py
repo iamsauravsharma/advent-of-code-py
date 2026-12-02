@@ -21,7 +21,7 @@ ENV_SESSION_VARIABLE = "AOC_SESSION"
 ENV_SESSION = f"{RESERVED_SESSION_PREFIX}env"
 NO_SESSION_MESSAGE = (
     "No session configured. Add one with "
-    "`advent-of-code-py config add <name> <value>` "
+    "`aocpy config add <name> <value>` "
     f"or set {ENV_SESSION_VARIABLE} environment variable"
 )
 

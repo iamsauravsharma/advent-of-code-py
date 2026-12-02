@@ -22,9 +22,9 @@ classifiers = [
     "Topic :: Software Development :: Libraries",
 ]
 dependencies = [
-    "click>=8.5.1,<9",
     "platformdirs>=4.14.9,<5",
     "requests>=2.34.2,<3",
+    "typer>=0.29.3",
 ]
 
 [project.urls]
@@ -32,7 +32,7 @@ homepage = "https://github.com/iamsauravsharma/advent-of-code-py"
 source = "https://github.com/iamsauravsharma/advent-of-code-py"
 
 [project.scripts]
-advent-of-code-py = "advent_of_code_py.cli:main"
+aocpy = "advent_of_code_py.cli:main"
 
 [dependency-groups]
 dev = ["nox>=2026.10.20", "pytest>=9.2.0", "ruff>=0.17.6"]
