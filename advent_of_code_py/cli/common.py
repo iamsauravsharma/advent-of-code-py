@@ -1,6 +1,7 @@
 """Options and helpers shared by commands of advent-of-code-py CLI"""
 
-from typing import Annotated, NoReturn
+import json
+from typing import Annotated, Any, NoReturn
 
 import requests
 import typer
@@ -28,6 +29,16 @@ Years = list[int] | None
 Days = list[int] | None
 Sessions = list[str] | None
 
+JsonOption = Annotated[
+    bool, typer.Option("--json", help="Print output as JSON instead of text")
+]
+
+
+def print_json(data: Any):
+    """Print data as indented JSON"""
+    typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
+
+
 # arguments used by multiple commands
 SessionName = Annotated[str, typer.Argument(metavar="NAME", help="Session name")]
 
@@ -38,15 +49,16 @@ def fail(message: str) -> NoReturn:
     raise typer.Exit(1)
 
 
-def session_user(session_value: str) -> tuple[bool, str]:
+def session_user(session_value: str) -> tuple[bool | None, str]:
     """
-    Return whether session is valid and text describing user of session. Makes a
-    request to advent of code server
+    Return whether session is valid and user name of session, or reason when it is
+    not valid. Valid is None when session could not be checked (network error).
+    Makes a request to advent of code server
     """
     try:
         user = logged_in_user(session_value)
     except requests.RequestException as err:
-        return False, f"could not check ({err.__class__.__name__})"
+        return None, f"could not check ({err.__class__.__name__})"
     if user is None:
         return False, "invalid or expired"
     return True, user or "unknown user"

@@ -13,7 +13,15 @@ from ..config_file import (
 )
 from ..server_action import StatusError, year_stars
 from ..utils import days_in_year, get_current_year
-from .common import Sessions, Years, fail, session_option, year_option
+from .common import (
+    JsonOption,
+    Sessions,
+    Years,
+    fail,
+    print_json,
+    session_option,
+    year_option,
+)
 
 
 def status(
@@ -23,12 +31,14 @@ def status(
     sessions: Annotated[
         Sessions, session_option("Session to show status of [default: all session]")
     ] = None,
+    as_json: JsonOption = False,
 ):
     """Show stars of every day from advent-of-code server"""
     years = years or [get_current_year()]
     sessions = sessions or get_all_session()
     if not sessions:
         fail(NO_SESSION_MESSAGE)
+    json_output = []
     for session in sessions:
         try:
             session_value = get_session_value(session)
@@ -40,6 +50,20 @@ def status(
             except (StatusError, requests.RequestException) as err:
                 fail(str(err))
             total_days = days_in_year(year)
+            if as_json:
+                json_output.append(
+                    {
+                        "session": session,
+                        "year": year,
+                        "stars": sum(stars.values()),
+                        "max_stars": total_days * 2,
+                        # null for a day which is not unlocked yet
+                        "days": {
+                            str(day): stars.get(day) for day in range(1, total_days + 1)
+                        },
+                    }
+                )
+                continue
             typer.echo(
                 f"{session} {year}: {sum(stars.values())}/{total_days * 2} stars"
             )
@@ -49,3 +73,5 @@ def status(
                 else:
                     day_stars = "locked"
                 typer.echo(f"  day {day:>2}  {day_stars}")
+    if as_json:
+        print_json(json_output)
