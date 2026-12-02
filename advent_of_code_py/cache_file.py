@@ -84,10 +84,14 @@ def check_less_than_one_min_submission(year: int, day: int, session: str) -> boo
     return time.time() - last_time < SUBMISSION_COOLDOWN_SECONDS
 
 
+def session_cache_path(session: str) -> Path:
+    """Return cache folder of a session"""
+    return Path(user_cache_dir(appname=CACHE_APP_NAME)) / str(session)
+
+
 def cache_file_path(year: int, day: int, session: str, file_type: FileType) -> Path:
     """Return desire path for a cache folders or files"""
-    cache_location = Path(user_cache_dir(appname=CACHE_APP_NAME))
-    return cache_location / str(session) / str(year) / str(day) / file_type.value
+    return session_cache_path(session) / str(year) / str(day) / file_type.value
 
 
 def _read_submission_data(year: int, day: int, session: str) -> dict[str, Any]:

@@ -25,6 +25,10 @@ class ReservedSessionNameError(ValueError):
     """Raised when trying to add a session with a reserved name"""
 
 
+class SessionExistsError(ValueError):
+    """Raised when a session with same name is already present"""
+
+
 class Data:
     """Class to store data about a config file of advent-of-code"""
 
@@ -53,6 +57,16 @@ class Data:
                     f"{RESERVED_SESSION_PREFIX!r} are reserved"
                 )
         self.session_list.update(kwargs)
+
+    def rename_session(self, old: str, new: str):
+        """Rename session keeping its value"""
+        if old not in self.session_list:
+            raise SessionNotFoundError(f"Value with name {old} not found over config")
+        if new in self.session_list:
+            raise SessionExistsError(f"Session with name {new!r} already exists")
+        # add first so invalid new name raises before old session is removed
+        self.add_session(**{new: self.session_list[old]})
+        del self.session_list[old]
 
     def delete_session(self, session: str):
         """Delete Session from config files"""
@@ -108,12 +122,6 @@ def mask_session_value(value: str) -> str:
     return "*" * 8 + value[-VISIBLE_SESSION_CHARACTERS:]
 
 
-def print_all_session():
-    """List all session from a JSON file along with masked value as it is a secret"""
-    for key, val in read_json_file(config_file_path()).session_list.items():
-        print(f"{key} = {mask_session_value(val)}")
-
-
 def get_session_value(session_name: str) -> str:
     """Return session name value from JSON config file"""
     session_value = read_json_file(config_file_path()).session_list.get(session_name)
@@ -125,3 +133,14 @@ def get_session_value(session_name: str) -> str:
 def get_all_session() -> list[str]:
     """Return all session name"""
     return list(read_json_file(config_file_path()).session_list)
+
+
+def rename_in_json(old: str, new: str):
+    """
+    Rename session in JSON config file. Config is not changed if old session is
+    missing, new session already exists or new name is reserved
+    """
+    config_file = config_file_path()
+    data = read_json_file(config_file)
+    data.rename_session(old, new)
+    write_json_file(config_file, data)
