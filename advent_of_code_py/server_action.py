@@ -1,7 +1,9 @@
 """module which performs server related actions such as submitting and downloading"""
 
 import re
+from email.utils import getaddresses
 from http import HTTPStatus
+from importlib.metadata import metadata
 
 import requests
 
@@ -15,14 +17,44 @@ from .cache_file import (
 )
 from .config_file import get_session_value
 
-PUZZLE_URL = "https://adventofcode.com/{}/day/{}"
+AOC_URL = "https://adventofcode.com"
+YEAR_URL = AOC_URL + "/{}"
+SETTINGS_URL = AOC_URL + "/settings"
+PUZZLE_URL = YEAR_URL + "/day/{}"
 INPUT_URL = PUZZLE_URL + "/input"
 SUBMIT_URL = PUZZLE_URL + "/answer"
-HEADERS = {"User-Agent": "github.com/iamsauravsharma/advent-of-code-py"}
+PROJECT_URL = "github.com/iamsauravsharma/advent-of-code-py"
+
+
+def _user_agent() -> str:
+    """
+    Advent of code asks automated tools to put contact info of maintainer of the tool
+    (not of person using it) in User-Agent along with link to the tool. See
+    https://www.reddit.com/r/adventofcode/wiki/faqs/automation. Version and contact
+    are read from package metadata (pyproject.toml) e.g.
+    advent-of-code-py/0.6.0 (github.com/iamsauravsharma/advent-of-code-py by ...)
+    """
+    package_metadata = metadata("advent-of-code-py")
+    contact_header = package_metadata.get("Maintainer-email") or package_metadata.get(
+        "Author-email", ""
+    )
+    contacts = [address for _, address in getaddresses([contact_header]) if address]
+    contact = f" by {', '.join(contacts)}" if contacts else ""
+    return f"advent-of-code-py/{package_metadata['Version']} ({PROJECT_URL}{contact})"
+
+
+USER_AGENT = _user_agent()
+HEADERS = {"User-Agent": USER_AGENT}
 TIMEOUT_SECONDS = 30
 
 # puzzle page lists answer of every solved part in order of part
 SOLVED_ANSWER_PATTERN = re.compile(r"Your puzzle answer was <code>(.*?)</code>")
+# year calendar page has a link for every unlocked day e.g. "Day 1, two stars"
+CALENDAR_DAY_PATTERN = re.compile(r'aria-label="Day (\d+)(?:, (one|two) stars?)?"')
+# re.findall returns empty string for a day without stars
+CALENDAR_STARS = {"": 0, "one": 1, "two": 2}
+# every page shows name of logged in user
+USER_NAME_PATTERN = re.compile(r'<div class="user">([^<]*)')
 
 # Messages shown for submission result
 CORRECT_ANSWER_MESSAGE = "Congratulation, you have solved question correctly"
@@ -47,6 +79,10 @@ WRONG_ANSWER_RESPONSES = (
 
 class InputDownloadError(Exception):
     """Raised when input cannot be downloaded from advent of code server"""
+
+
+class StatusError(Exception):
+    """Raised when status of a year cannot be fetched from advent of code server"""
 
 
 def _get(url: str, session_value: str) -> requests.Response:
@@ -130,3 +166,31 @@ def submit_output(year: int, day: int, part: int, session: str, output: str) -> 
     if "You gave an answer" in text_data:
         return WAIT_MESSAGE
     return UNKNOWN_RESPONSE_MESSAGE
+
+
+def logged_in_user(session_value: str) -> str | None:
+    """
+    Return name of user logged in with session value or None if session is invalid or
+    expired. Network errors are raised as requests.RequestException
+    """
+    response = _get(SETTINGS_URL, session_value)
+    if response.status_code != HTTPStatus.OK:
+        return None
+    match = USER_NAME_PATTERN.search(response.text)
+    return match.group(1).strip() if match else ""
+
+
+def year_stars(year: int, session_value: str) -> dict[int, int]:
+    """
+    Return stars (0, 1 or 2) of every unlocked day of a year from calendar page.
+    Days which are not unlocked yet are not present
+    """
+    response = _get(YEAR_URL.format(year), session_value)
+    if response.status_code != HTTPStatus.OK:
+        raise StatusError(
+            f"Failed to fetch status of {year} (status code {response.status_code})"
+        )
+    return {
+        int(day): CALENDAR_STARS[stars]
+        for day, stars in CALENDAR_DAY_PATTERN.findall(response.text)
+    }

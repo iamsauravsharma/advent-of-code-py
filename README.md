@@ -45,9 +45,14 @@ You can add multiple sessions. The config file is created only readable by your 
 Session names starting with `_` are reserved.
 
 ```bash
-advent-of-code-py config list            # list all sessions, values are masked e.g. ********de28
-advent-of-code-py config remove <name>   # remove a session
+advent-of-code-py config list                # list sessions with masked value and user, e.g. default = ********de28 (name)
+advent-of-code-py config check [<name>...]   # check session is valid, e.g. "default: valid (logged in as ...)"
+advent-of-code-py config rename <old> <new>  # rename a session and move its cache folder
+advent-of-code-py config remove <name>       # remove a session
 ```
+
+Session cookies expire after some time. `config check` checks all sessions by default and exits with code 1 if any
+session is invalid, expired or could not be checked.
 
 ### CLI
 
@@ -60,6 +65,18 @@ advent-of-code-py download -y 2024 -d 1 -d 2 -s <session-name>
 
 # delete cached inputs (defaults to every year, day and session)
 advent-of-code-py remove -y 2024 -d 1
+
+# show stars of every day (defaults to latest year and all sessions)
+advent-of-code-py status -y 2026 -s <session-name>
+```
+
+`status` output looks like:
+
+```
+default 2026: 3/24 stars
+  day  1  ★★
+  day  2  ★☆
+  day  3  locked
 ```
 
 From 2025 onward Advent of Code has 12 puzzles per year instead of 25.

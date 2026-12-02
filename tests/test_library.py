@@ -338,13 +338,28 @@ def test_add_package_duplicate_alias(tmp_path, monkeypatch):
         Initializer.from_package("duplicate_solutions")
 
 
-def test_config_list_masks_session_value():
+def test_config_list_masks_value_and_shows_user(monkeypatch):
     secret = "53616c7465645f5fabcdef"
-    config_file.add_to_json(me=secret)
+    fake_server(monkeypatch, valid_sessions=(secret,))
+    config_file.add_to_json(me=secret, longer="expired_value_9876")
     result = CliRunner().invoke(cli.main, ["config", "list"])
     assert result.exit_code == 0
     assert secret not in result.output
-    assert "me = ********cdef" in result.output
+    assert result.output.splitlines() == [
+        "longer = ********9876 (invalid or expired)",
+        "me     = ********cdef (Tester)",
+    ]
+
+
+def test_config_list_offline(monkeypatch):
+    def failing_get(*args, **kwargs):
+        raise server_action.requests.ConnectionError("offline")
+
+    monkeypatch.setattr(server_action.requests, "get", failing_get)
+    config_file.add_to_json(me="53616c7465645f5fabcdef")
+    result = CliRunner().invoke(cli.main, ["config", "list"])
+    assert result.exit_code == 0
+    assert result.output == "me = ********cdef (could not check (ConnectionError))\n"
 
 
 def test_runner_multiple_names_and_input_file(
@@ -400,3 +415,140 @@ def test_submit_with_custom_input_is_never_submitted(capsys):
     assert part_1("example") == {"_input": "7"}
     assert capsys.readouterr().out == "_input:2020-1-1: 7\n"
     assert cache_file.last_submitted_answer_message(2020, 1, 1, "s", "7") == ""
+
+
+CALENDAR_PAGE = (
+    '<a aria-label="Day 1, two stars" href="/2026/day/1">'
+    '<a aria-label="Day 2, one star" href="/2026/day/2">'
+    '<a aria-label="Day 3" href="/2026/day/3">'
+)
+SETTINGS_PAGE = '<div class="user">Tester <span class="star-count">3*</span></div>'
+
+
+def fake_server(monkeypatch, valid_sessions=("secret",)):
+    """Fake settings and calendar page. Only sessions in valid_sessions are valid"""
+
+    def fake_get(url, cookies, **kwargs):
+        if cookies["session"] not in valid_sessions:
+            return FakeResponse(500, "")
+        if url.endswith("/settings"):
+            return FakeResponse(200, SETTINGS_PAGE)
+        return FakeResponse(200, CALENDAR_PAGE)
+
+    monkeypatch.setattr(server_action.requests, "get", fake_get)
+
+
+def test_year_stars_and_logged_in_user(monkeypatch):
+    fake_server(monkeypatch)
+    assert server_action.year_stars(2026, "secret") == {1: 2, 2: 1, 3: 0}
+    assert server_action.logged_in_user("secret") == "Tester"
+    assert server_action.logged_in_user("expired") is None
+    with pytest.raises(server_action.StatusError):
+        server_action.year_stars(2026, "expired")
+
+
+def test_status_command(monkeypatch):
+    fake_server(monkeypatch)
+    config_file.add_to_json(me="secret")
+    result = CliRunner().invoke(cli.main, ["status", "-y", "2026"])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0] == "me 2026: 3/24 stars"
+    assert lines[1:5] == [
+        "  day  1  ★★",
+        "  day  2  ★☆",
+        "  day  3  ☆☆",
+        "  day  4  locked",
+    ]
+    assert len(lines) == 1 + 12
+
+
+def test_status_command_errors(monkeypatch):
+    fake_server(monkeypatch)
+    result = CliRunner().invoke(cli.main, ["status"])
+    assert result.exit_code == 1
+    assert "No session configured" in result.output
+    config_file.add_to_json(me="expired")
+    result = CliRunner().invoke(cli.main, ["status", "-y", "2026"])
+    assert result.exit_code == 1
+    assert "Failed to fetch status of 2026" in result.output
+
+
+def test_config_check(monkeypatch):
+    fake_server(monkeypatch)
+    config_file.add_to_json(good="secret", old="expired")
+    result = CliRunner().invoke(cli.main, ["config", "check", "good"])
+    assert result.exit_code == 0
+    assert result.output == "good: valid (logged in as Tester)\n"
+    result = CliRunner().invoke(cli.main, ["config", "check"])
+    assert result.exit_code == 1
+    assert result.output.splitlines() == [
+        "good: valid (logged in as Tester)",
+        "old: invalid or expired",
+    ]
+    result = CliRunner().invoke(cli.main, ["config", "check", "missing"])
+    assert result.exit_code == 2
+
+
+def test_config_check_network_error(monkeypatch):
+    def failing_get(*args, **kwargs):
+        raise server_action.requests.ConnectionError("offline")
+
+    monkeypatch.setattr(server_action.requests, "get", failing_get)
+    config_file.add_to_json(good="secret")
+    result = CliRunner().invoke(cli.main, ["config", "check"])
+    assert result.exit_code == 1
+    assert result.output == "good: could not check (ConnectionError)\n"
+
+
+def test_config_rename_moves_cache():
+    config_file.add_to_json(old="secret", other="value")
+    cache_file.save_input_to_cache(2026, 1, "old", "input")
+    result = CliRunner().invoke(cli.main, ["config", "rename", "old", "new"])
+    assert result.exit_code == 0, result.output
+    # config is saved with sorted keys
+    assert config_file.get_all_session() == ["new", "other"]
+    assert config_file.get_session_value("new") == "secret"
+    assert not cache_file.session_cache_path("old").exists()
+    assert cache_file.input_data_is_downloaded(2026, 1, "new")
+
+
+@pytest.mark.parametrize(
+    ("args", "hint"),
+    [
+        (["missing", "new"], "OLD"),
+        (["old", "other"], "NEW"),
+        (["old", "_reserved"], "NEW"),
+    ],
+)
+def test_config_rename_invalid(args, hint):
+    config_file.add_to_json(old="secret", other="value")
+    result = CliRunner().invoke(cli.main, ["config", "rename", *args])
+    assert result.exit_code == 2
+    assert hint in result.output
+    assert config_file.get_all_session() == ["old", "other"]
+
+
+def test_config_rename_cache_conflict():
+    config_file.add_to_json(old="secret")
+    cache_file.save_input_to_cache(2026, 1, "old", "old input")
+    cache_file.save_input_to_cache(2026, 1, "new", "leftover input")
+    result = CliRunner().invoke(cli.main, ["config", "rename", "old", "new"])
+    assert result.exit_code == 1
+    assert "already exists" in result.output
+    # nothing changed
+    assert config_file.get_all_session() == ["old"]
+    assert cache_file.input_data_is_downloaded(2026, 1, "old")
+
+
+def test_user_agent_identifies_library():
+    from email.utils import parseaddr
+    from importlib.metadata import metadata
+
+    package_metadata = metadata("advent-of-code-py")
+    _, contact = parseaddr(package_metadata["Author-email"])
+    assert server_action.HEADERS["User-Agent"] == (
+        f"advent-of-code-py/{package_metadata['Version']} "
+        f"(github.com/iamsauravsharma/advent-of-code-py by {contact})"
+    )
+    assert "@" in contact
