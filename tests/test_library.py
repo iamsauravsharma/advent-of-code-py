@@ -1,4 +1,5 @@
 import datetime
+import pathlib
 import stat
 import sys
 
@@ -552,3 +553,103 @@ def test_user_agent_identifies_library():
         f"(github.com/iamsauravsharma/advent-of-code-py by {contact})"
     )
     assert "@" in contact
+
+
+def test_env_session_is_fallback(monkeypatch):
+    assert config_file.get_all_session() == []
+    with pytest.raises(config_file.SessionNotFoundError, match="AOC_SESSION"):
+        config_file.get_session_value("_env")
+    monkeypatch.setenv("AOC_SESSION", " env-secret \n")
+    assert config_file.get_all_session() == ["_env"]
+    assert config_file.get_session_value("_env") == "env-secret"
+    # config sessions are used when present but env session can be selected
+    config_file.add_to_json(me="secret")
+    assert config_file.get_all_session() == ["me"]
+    assert config_file.get_session_value("_env") == "env-secret"
+
+
+def test_env_session_used_for_solve(monkeypatch):
+    monkeypatch.setenv("AOC_SESSION", "env-secret")
+    monkeypatch.setattr(
+        server_action.requests,
+        "get",
+        lambda url, cookies, **k: FakeResponse(200, f"input of {cookies['session']}"),
+    )
+
+    @solve(2026, 1, 1)
+    def part_1(data):
+        return data
+
+    assert part_1() == {"_env": "input of env-secret"}
+    assert cache_file.input_data_is_downloaded(2026, 1, "_env")
+
+
+def test_no_session_message_mentions_env(capsys):
+    result = CliRunner().invoke(cli.main, ["status"])
+    assert result.exit_code == 1
+    assert "AOC_SESSION" in result.output
+
+
+def test_cache_path():
+    result = CliRunner().invoke(cli.main, ["cache", "path"])
+    assert result.exit_code == 0
+    assert result.output.strip() == str(cache_file.cache_root())
+
+
+def _fill_cache():
+    for session, year, day in [
+        ("a", 2025, 1),
+        ("a", 2026, 1),
+        ("a", 2026, 10),
+        ("a", 2026, 2),
+        ("old", 2026, 1),
+    ]:
+        cache_file.save_input_to_cache(year, day, session, "input")
+        cache_file.save_submitted_answer(year, day, 1, session, "1", "message")
+
+
+def test_cache_clear_with_filters():
+    _fill_cache()
+    result = CliRunner().invoke(
+        cli.main, ["cache", "clear", "-y", "2026", "-s", "a", "--yes"]
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [
+        f"  {pathlib.Path('a', '2026', '1')}",
+        f"  {pathlib.Path('a', '2026', '2')}",
+        f"  {pathlib.Path('a', '2026', '10')}",
+        "Cleared cache of 3 day(s)",
+    ]
+    root = cache_file.cache_root()
+    # empty year folder is removed, other year and session stay
+    assert not (root / "a" / "2026").exists()
+    assert cache_file.input_data_is_downloaded(2025, 1, "a")
+    assert cache_file.input_data_is_downloaded(2026, 1, "old")
+    assert cache_file.last_submitted_answer_message(2026, 1, 1, "old", "1") == "message"
+
+
+def test_cache_clear_all_removes_session_folders():
+    _fill_cache()
+    result = CliRunner().invoke(cli.main, ["cache", "clear", "--yes"])
+    assert result.exit_code == 0
+    assert result.output.splitlines()[-1] == "Cleared cache of 5 day(s)"
+    assert list(cache_file.cache_root().iterdir()) == []
+
+
+def test_cache_clear_asks_confirmation():
+    _fill_cache()
+    result = CliRunner().invoke(cli.main, ["cache", "clear", "-d", "1"], input="n\n")
+    assert result.exit_code == 1
+    assert "Aborted" in result.output
+    assert cache_file.input_data_is_downloaded(2026, 1, "a")
+    result = CliRunner().invoke(cli.main, ["cache", "clear", "-d", "1"], input="y\n")
+    assert result.exit_code == 0
+    assert not cache_file.input_data_is_downloaded(2026, 1, "a")
+    assert not cache_file.input_data_is_downloaded(2025, 1, "a")
+    assert cache_file.input_data_is_downloaded(2026, 2, "a")
+
+
+def test_cache_clear_nothing():
+    result = CliRunner().invoke(cli.main, ["cache", "clear", "-y", "2015"])
+    assert result.exit_code == 0
+    assert result.output == "Nothing to clear\n"

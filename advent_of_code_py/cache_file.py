@@ -1,6 +1,7 @@
 """Module which performs cache file related operation stored over CACHE_DIR of OS"""
 
 import json
+import shutil
 import time
 from enum import Enum
 from pathlib import Path
@@ -30,11 +31,6 @@ def input_data_is_downloaded(year: int, day: int, session: str) -> bool:
 def save_input_to_cache(year: int, day: int, session: str, input_data: str):
     """Save a input to its cache location for future reference and use"""
     _write(cache_file_path(year, day, session, FileType.INPUT_FILE), input_data)
-
-
-def delete_input(year: int, day: int, session: str):
-    """Delete input from a cache folder"""
-    cache_file_path(year, day, session, FileType.INPUT_FILE).unlink(missing_ok=True)
 
 
 def get_cache_file_data(year: int, day: int, session: str) -> str:
@@ -84,9 +80,63 @@ def check_less_than_one_min_submission(year: int, day: int, session: str) -> boo
     return time.time() - last_time < SUBMISSION_COOLDOWN_SECONDS
 
 
+def cache_root() -> Path:
+    """Return cache folder of advent-of-code-py"""
+    return Path(user_cache_dir(appname=CACHE_APP_NAME))
+
+
 def session_cache_path(session: str) -> Path:
     """Return cache folder of a session"""
-    return Path(user_cache_dir(appname=CACHE_APP_NAME)) / str(session)
+    return cache_root() / str(session)
+
+
+def cached_day_paths(
+    sessions: tuple[str, ...] = (),
+    years: tuple[int, ...] = (),
+    days: tuple[int, ...] = (),
+) -> list[Path]:
+    """
+    Return cache folders of days (<session>/<year>/<day>) present on disk. Empty
+    filter matches everything. Sessions not present in config are also returned
+    """
+    root = cache_root()
+    if not root.is_dir():
+        return []
+    matched = []
+    for day_path in sorted(root.glob("*/*/*")):
+        if not day_path.is_dir():
+            continue
+        session, year, day = day_path.relative_to(root).parts
+        if not (year.isdigit() and day.isdigit()):
+            continue
+        if sessions and session not in sessions:
+            continue
+        if years and int(year) not in years:
+            continue
+        if days and int(day) not in days:
+            continue
+        matched.append(day_path)
+    return sorted(
+        matched,
+        key=lambda path: (
+            path.parent.parent.name,
+            int(path.parent.name),
+            int(path.name),
+        ),
+    )
+
+
+def clear_cache(day_paths: list[Path]):
+    """
+    Delete cache folders of days including input and submission history. Session
+    and year folders which become empty are also removed
+    """
+    root = cache_root()
+    for day_path in day_paths:
+        shutil.rmtree(day_path, ignore_errors=True)
+        for parent in (day_path.parent, day_path.parent.parent):
+            if parent != root and parent.is_dir() and not any(parent.iterdir()):
+                parent.rmdir()
 
 
 def cache_file_path(year: int, day: int, session: str, file_type: FileType) -> Path:

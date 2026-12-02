@@ -3,8 +3,14 @@
 import click
 import requests
 
-from .cache_file import delete_input, session_cache_path
+from .cache_file import (
+    cache_root,
+    cached_day_paths,
+    clear_cache,
+    session_cache_path,
+)
 from .config_file import (
+    NO_SESSION_MESSAGE,
     ReservedSessionNameError,
     SessionExistsError,
     SessionNotFoundError,
@@ -110,10 +116,7 @@ def rename_config_session(old: str, new: str):
 def check_config_session(names: tuple[str, ...]):
     names = names or tuple(get_all_session())
     if not names:
-        raise click.ClickException(
-            "No session configured. Add one with "
-            "`advent-of-code-py config add <name> <value>`"
-        )
+        raise click.ClickException(NO_SESSION_MESSAGE)
     all_valid = True
     for name in names:
         try:
@@ -169,43 +172,6 @@ def download(years: tuple[int, ...], days: tuple[int, ...], sessions: tuple[str,
                 download_input(year, day, session)
 
 
-@main.command("remove", help="delete a input file from cache folder")
-@click.option(
-    "--year",
-    "-y",
-    "years",
-    type=click.IntRange(min=FIRST_YEAR),
-    multiple=True,
-    help="Year from which input is to be delete default all",
-)
-@click.option(
-    "--day",
-    "-d",
-    "days",
-    type=click.IntRange(1, DAYS_PER_EVENT),
-    multiple=True,
-    help="Day from which input file is to be delete default all day",
-)
-@click.option(
-    "--session",
-    "-s",
-    "sessions",
-    multiple=True,
-    help="Session from which input file is to be deleted default all session",
-)
-def remove_cache(
-    years: tuple[int, ...], days: tuple[int, ...], sessions: tuple[str, ...]
-):
-    if not years:
-        years = tuple(range(FIRST_YEAR, get_current_year() + 1))
-    if not sessions:
-        sessions = tuple(get_all_session())
-    for year in years:
-        for day in days or range(1, days_in_year(year) + 1):
-            for session in sessions:
-                delete_input(year, day, session)
-
-
 @main.command(help="show stars of every day from advent-of-code server")
 @click.option(
     "--year",
@@ -226,10 +192,7 @@ def status(years: tuple[int, ...], sessions: tuple[str, ...]):
     years = years or (get_current_year(),)
     sessions = sessions or tuple(get_all_session())
     if not sessions:
-        raise click.ClickException(
-            "No session configured. Add one with "
-            "`advent-of-code-py config add <name> <value>`"
-        )
+        raise click.ClickException(NO_SESSION_MESSAGE)
     for session in sessions:
         try:
             session_value = get_session_value(session)
@@ -250,3 +213,64 @@ def status(years: tuple[int, ...], sessions: tuple[str, ...]):
                 else:
                     day_stars = "locked"
                 click.echo(f"  day {day:>2}  {day_stars}")
+
+
+@main.group(help="perform action related to cache folder")
+def cache():
+    pass
+
+
+@cache.command("path", help="print location of cache folder")
+def cache_path():
+    click.echo(cache_root())
+
+
+@cache.command(
+    "clear",
+    help=(
+        "delete cached input and submission history. Defaults to every year, day and "
+        "session present in cache folder"
+    ),
+)
+@click.option(
+    "--year",
+    "-y",
+    "years",
+    type=click.IntRange(min=FIRST_YEAR),
+    multiple=True,
+    help="Year to clear",
+)
+@click.option(
+    "--day",
+    "-d",
+    "days",
+    type=click.IntRange(1, DAYS_PER_EVENT),
+    multiple=True,
+    help="Day to clear",
+)
+@click.option(
+    "--session",
+    "-s",
+    "sessions",
+    multiple=True,
+    help="Session to clear, including sessions no longer present in config",
+)
+@click.option("--yes", is_flag=True, help="Do not ask for confirmation")
+def cache_clear(
+    years: tuple[int, ...], days: tuple[int, ...], sessions: tuple[str, ...], yes: bool
+):
+    day_paths = cached_day_paths(sessions=sessions, years=years, days=days)
+    if not day_paths:
+        click.echo("Nothing to clear")
+        return
+    root = cache_root()
+    for day_path in day_paths:
+        click.echo(f"  {day_path.relative_to(root)}")
+    # submission history prevents submitting already known wrong answer again
+    if not yes:
+        click.confirm(
+            f"Delete cache of {len(day_paths)} day(s) including submission history?",
+            abort=True,
+        )
+    clear_cache(day_paths)
+    click.echo(f"Cleared cache of {len(day_paths)} day(s)")

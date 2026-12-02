@@ -15,6 +15,15 @@ VISIBLE_SESSION_CHARACTERS = 4
 RESERVED_SESSION_PREFIX = "_"
 # label used when puzzle is solved with custom input instead of a session
 CUSTOM_INPUT_SESSION = f"{RESERVED_SESSION_PREFIX}input"
+# environment variable with session value. Used as session ENV_SESSION when config
+# does not have any session, or when ENV_SESSION is selected explicitly
+ENV_SESSION_VARIABLE = "AOC_SESSION"
+ENV_SESSION = f"{RESERVED_SESSION_PREFIX}env"
+NO_SESSION_MESSAGE = (
+    "No session configured. Add one with "
+    "`advent-of-code-py config add <name> <value>` "
+    f"or set {ENV_SESSION_VARIABLE} environment variable"
+)
 
 
 class SessionNotFoundError(Exception):
@@ -122,8 +131,23 @@ def mask_session_value(value: str) -> str:
     return "*" * 8 + value[-VISIBLE_SESSION_CHARACTERS:]
 
 
+def env_session_value() -> str | None:
+    """Return session value from AOC_SESSION environment variable if it is set"""
+    return os.environ.get(ENV_SESSION_VARIABLE, "").strip() or None
+
+
 def get_session_value(session_name: str) -> str:
-    """Return session name value from JSON config file"""
+    """
+    Return session name value from JSON config file. ENV_SESSION returns value of
+    AOC_SESSION environment variable
+    """
+    if session_name == ENV_SESSION:
+        session_value = env_session_value()
+        if session_value is None:
+            raise SessionNotFoundError(
+                f"{ENV_SESSION_VARIABLE} environment variable is not set"
+            )
+        return session_value
     session_value = read_json_file(config_file_path()).session_list.get(session_name)
     if session_value is None:
         raise SessionNotFoundError(f"{session_name} key is not present in config file")
@@ -131,8 +155,14 @@ def get_session_value(session_name: str) -> str:
 
 
 def get_all_session() -> list[str]:
-    """Return all session name"""
-    return list(read_json_file(config_file_path()).session_list)
+    """
+    Return all session name present in config. If config does not have any session
+    then ENV_SESSION is returned when AOC_SESSION environment variable is set
+    """
+    sessions = list(read_json_file(config_file_path()).session_list)
+    if not sessions and env_session_value() is not None:
+        return [ENV_SESSION]
+    return sessions
 
 
 def rename_in_json(old: str, new: str):

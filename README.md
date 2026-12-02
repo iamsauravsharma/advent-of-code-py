@@ -54,6 +54,13 @@ advent-of-code-py config remove <name>       # remove a session
 Session cookies expire after some time. `config check` checks all sessions by default and exits with code 1 if any
 session is invalid, expired or could not be checked.
 
+Instead of config you can set `AOC_SESSION` environment variable (useful for CI or a new machine). It is used as
+session `_env` when config does not have any session, and can always be selected with `-s _env`:
+
+```bash
+AOC_SESSION=<session-value> advent-of-code-py download
+```
+
 ### CLI
 
 ```bash
@@ -63,8 +70,12 @@ advent-of-code-py download
 # download specific years, days and sessions (options can be repeated)
 advent-of-code-py download -y 2024 -d 1 -d 2 -s <session-name>
 
-# delete cached inputs (defaults to every year, day and session)
-advent-of-code-py remove -y 2024 -d 1
+# print location of cache folder
+advent-of-code-py cache path
+
+# delete cached input and submission history (defaults to everything in cache folder)
+# lists what will be deleted and asks for confirmation, use --yes to skip it
+advent-of-code-py cache clear -y 2024 -d 1 -s <session-name>
 
 # show stars of every day (defaults to latest year and all sessions)
 advent-of-code-py status -y 2026 -s <session-name>
@@ -80,6 +91,9 @@ default 2026: 3/24 stars
 ```
 
 From 2025 onward Advent of Code has 12 puzzles per year instead of 25.
+
+`cache clear` deletes cached input and submission history. Submission history is used to avoid submitting an
+already known wrong answer again, so it asks for confirmation.
 
 ### Library
 

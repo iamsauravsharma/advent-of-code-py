@@ -10,6 +10,8 @@ def isolated_dirs(tmp_path, monkeypatch):
         cache_file, "user_cache_dir", lambda appname: str(tmp_path / "cache")
     )
     monkeypatch.setattr(config_file, "user_config_dir", lambda: str(tmp_path / "cfg"))
+    # session from developer environment must not leak into tests
+    monkeypatch.delenv(config_file.ENV_SESSION_VARIABLE, raising=False)
     return tmp_path
 
 
